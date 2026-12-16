@@ -1,0 +1,52 @@
+name: Analisa koin (robot 24/7)
+
+on:
+  schedule:
+    - cron: "*/15 * * * *" # every 15 minutes (GitHub may delay runs a few minutes)
+  workflow_dispatch: {} # "Run workflow" button for a manual run
+
+permissions:
+  contents: write # needed to push results to the `data` branch
+
+concurrency:
+  group: analyze
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ambil hasil sebelumnya (branch data)
+        run: |
+          mkdir -p data
+          if git ls-remote --exit-code --heads origin data >/dev/null; then
+            git fetch --depth=1 origin data
+            git --work-tree=data checkout origin/data -- .
+            git reset -q
+          fi
+          ls -la data
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Jalankan robot analisa
+        env:
+          COINGECKO_DEMO_KEY: ${{ secrets.COINGECKO_DEMO_KEY }}
+        run: npm run worker
+
+      - name: Simpan hasil ke branch data
+        run: |
+          cd data
+          git init -q -b data
+          git config user.name "screener-bot"
+          git config user.email "screener-bot@users.noreply.github.com"
+          git add -A
+          git commit -qm "data $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

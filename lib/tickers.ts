@@ -1,0 +1,62 @@
+import { getJson } from "./http";
+
+/** Live 24h ticker for one base symbol on its most liquid USDT market. */
+export interface Ticker {
+  ex: "bn" | "okx" | "gate" | "mexc";
+  p: number; // last price
+  c24: number | null; // % change 24h
+  qv: number; // 24h quote (USDT) volume
+}
+
+type Map = Record<string, Ticker>;
+const num = (x: unknown) => {
+  const n = Number(x);
+  return Number.isFinite(n) ? n : 0;
+};
+
+function put(m: Map, base: string, t: Ticker) {
+  if (!base || t.p <= 0) return;
+  const cur = m[base];
+  if (!cur || cur.qv < t.qv) m[base] = t;
+}
+
+// Leveraged / fiat-ish tokens that are not real coins.
+const SKIP = /(UP|DOWN|BULL|BEAR|[235]L|[235]S)$/;
+
+export async function fetchAllTickers(timeoutMs = 12_000): Promise<{ m: Map; ok: string[] }> {
+  const m: Map = {};
+  const ok: string[] = [];
+  const jobs = [
+    getJson<any[]>("https://data-api.binance.vision/api/v3/ticker/24hr", { timeoutMs, retries: 1 }).then((d) => {
+      for (const t of d)
+        if (t.symbol.endsWith("USDT"))
+          put(m, t.symbol.slice(0, -4), { ex: "bn", p: num(t.lastPrice), c24: num(t.priceChangePercent), qv: num(t.quoteVolume) });
+      ok.push("bn");
+    }),
+    getJson<any>("https://www.okx.com/api/v5/market/tickers?instType=SPOT", { timeoutMs, retries: 1 }).then((d) => {
+      for (const t of d.data ?? [])
+        if (t.instId.endsWith("-USDT")) {
+          const p = num(t.last);
+          const o = num(t.open24h);
+          // for SPOT, volCcy24h is the 24h volume in the quote currency (USDT)
+          put(m, t.instId.split("-")[0], { ex: "okx", p, c24: o ? ((p - o) / o) * 100 : null, qv: num(t.volCcy24h) });
+        }
+      ok.push("okx");
+    }),
+    getJson<any[]>("https://api.gateio.ws/api/v4/spot/tickers", { timeoutMs, retries: 1 }).then((d) => {
+      for (const t of d)
+        if (t.currency_pair.endsWith("_USDT"))
+          put(m, t.currency_pair.slice(0, -5), { ex: "gate", p: num(t.last), c24: num(t.change_percentage), qv: num(t.quote_volume) });
+      ok.push("gate");
+    }),
+    getJson<any[]>("https://api.mexc.com/api/v3/ticker/24hr", { timeoutMs, retries: 1 }).then((d) => {
+      for (const t of d)
+        if (t.symbol.endsWith("USDT"))
+          put(m, t.symbol.slice(0, -4), { ex: "mexc", p: num(t.lastPrice), c24: num(t.priceChangePercent) * 100, qv: num(t.quoteVolume) });
+      ok.push("mexc");
+    }),
+  ];
+  await Promise.allSettled(jobs);
+  for (const k of Object.keys(m)) if (SKIP.test(k) && k.length > 4) delete m[k];
+  return { m, ok };
+}
