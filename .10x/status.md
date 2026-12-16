@@ -18,3 +18,9 @@ All coins, all chains, plus analysis that concludes buy or sell, live 24/7, guid
 
 ## Next
 Finish brainstorming -> write spec in .10x/specs/ -> Phase 1.
+
+## Revision 2026-12-16 17:05 — Bimo wants 1,000-10,000 coins, all analyzed
+Proposed (awaiting OK):
+- Live prices for ~10,000 coins via bulk ticker endpoints (CoinGecko markets pages, Binance/Gate/MEXC all-tickers, DexScreener) every 30-60s.
+- Full indicator analysis for ~3,000-5,000 coins with real volume, computed in a background batch job every 15 min (GitHub Actions cron, free) writing results JSON to storage; site reads it.
+- Coins with too little trading data get "Data kurang" instead of a fake signal.
