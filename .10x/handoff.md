@@ -1,1 +1,1 @@
-Phases 0-3 done. Build per engineering-manager/crypto-screener.md order. ADR-001.
+Next: Bimo creates public GitHub repo crypto-screener (github.com/new, empty) and says OK -> git remote add, push main, trigger workflow, Vercel project (team FXU TEAM) with DATA_BASE_URL, region sin1.
