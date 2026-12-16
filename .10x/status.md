@@ -1,6 +1,6 @@
 # Status
 
-**Phase:** 6 — Delivery pending Bimo OK (built + verified locally 2026-12-16)
+**Phase:** 6 — Delivery complete, live (2026-12-16)
 **Project:** Crypto screener web app, live 24/7 with real market data
 
 ## Findings
@@ -28,3 +28,5 @@ Proposed (awaiting OK):
 ## Delivery log 2026-12-16
 - Code pushed to github.com/fxubim/Alien-Scope (public). Workflow first run: success in 450 s, all 4 exchanges reachable from GitHub runners, 3,406 coins (grows to ~10k within an hour via CG rotation), 630 DEX pools. Data at raw.githubusercontent.com/fxubim/Alien-Scope/data.
 - Vercel connector got 403 creating the project; Bimo asked to import via vercel.com/new with DATA_BASE_URL env.
+- 18:25: LIVE at https://alien-scope.vercel.app — coins 5,588 (growing to ~10k), DEX 631, live prices from all 4 exchanges via sin1.
+  Fix: DATA_BASE_URL on Vercel was not usable; loader now validates it and falls back to the repo `data` branch. 503s now include a `detail` reason.
