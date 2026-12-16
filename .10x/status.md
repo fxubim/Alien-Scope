@@ -24,3 +24,7 @@ Proposed (awaiting OK):
 - Live prices for ~10,000 coins via bulk ticker endpoints (CoinGecko markets pages, Binance/Gate/MEXC all-tickers, DexScreener) every 30-60s.
 - Full indicator analysis for ~3,000-5,000 coins with real volume, computed in a background batch job every 15 min (GitHub Actions cron, free) writing results JSON to storage; site reads it.
 - Coins with too little trading data get "Data kurang" instead of a fake signal.
+
+## Delivery log 2026-12-16
+- Code pushed to github.com/fxubim/Alien-Scope (public). Workflow first run: success in 450 s, all 4 exchanges reachable from GitHub runners, 3,406 coins (grows to ~10k within an hour via CG rotation), 630 DEX pools. Data at raw.githubusercontent.com/fxubim/Alien-Scope/data.
+- Vercel connector got 403 creating the project; Bimo asked to import via vercel.com/new with DATA_BASE_URL env.
