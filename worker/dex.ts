@@ -20,6 +20,7 @@ function toRow(network: string, pool: any, now: number): DexRow | null {
   const ageH = Number.isFinite(created) ? Math.max(0, (now - created) / 3_600_000) : null;
   const [sym] = String(a.name ?? "?").split(" / ");
   const d = {
+    p,
     c1: num(pc.h1),
     c6: num(pc.h6),
     c24: num(pc.h24),
@@ -59,13 +60,13 @@ function toRow(network: string, pool: any, now: number): DexRow | null {
   };
 }
 
-/** Trending (3 pages) + new pools (1 page) per network. ~44 calls, paced for the ~10-30/min public limit. */
+/** Trending (2 pages) + new pools (1 page) per network. 33 calls, paced under the ~10/min public limit to avoid 429 waits. */
 export async function fetchDex(log: (s: string) => void): Promise<DexRow[]> {
   const byId = new Map<string, DexRow>();
   const now = Date.now();
   const urls: [string, string][] = [];
   for (const n of NETWORKS) {
-    for (const page of [1, 2, 3]) urls.push([n, `https://api.geckoterminal.com/api/v2/networks/${n}/trending_pools?page=${page}`]);
+    for (const page of [1, 2]) urls.push([n, `https://api.geckoterminal.com/api/v2/networks/${n}/trending_pools?page=${page}`]);
     urls.push([n, `https://api.geckoterminal.com/api/v2/networks/${n}/new_pools?page=1`]);
   }
   let i = 0;
@@ -79,8 +80,8 @@ export async function fetchDex(log: (s: string) => void): Promise<DexRow[]> {
     } catch (e) {
       log(`dex ${url} failed: ${(e as Error).message}`);
     }
-    if (++i % 11 === 0) log(`dex ${i}/${urls.length} calls, ${byId.size} pools`);
-    await sleep(2_100);
+    if (++i % 6 === 0) log(`dex ${i}/${urls.length} calls, ${byId.size} pools`);
+    await sleep(6_200);
   }
   return [...byId.values()];
 }

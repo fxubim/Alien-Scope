@@ -55,7 +55,8 @@ async function main() {
   const cg = read<CgRow>("cg.json");
   let cgRows: CgRow[] = cg?.rows ?? [];
   let nextPage = Number(cg?.info?.nextPage ?? 1);
-  if (!process.env.SKIP_CG) {
+  const cgStep = async () => {
+    if (process.env.SKIP_CG) return;
     const start = cgRows.length === 0 ? 1 : nextPage;
     const pages = Array.from({ length: Math.min(CG_PER_RUN, CG_PAGES) }, (_, i) => ((start - 1 + i) % CG_PAGES) + 1);
     const fresh = await fetchCoinGecko(pages, log);
@@ -66,8 +67,7 @@ async function main() {
     nextPage = ((start - 1 + done) % CG_PAGES) + 1;
     write("cg.json", cgRows, { nextPage });
     log(`coingecko: refreshed pages ${pages[0]}..${pages.at(-1)} (${done} ok), ${cgRows.length} coins cached, next page ${nextPage}`);
-  }
-  status.coingecko = { rows: cgRows.length, nextPage };
+  };
 
   // 3. 1h candles for every coin with real volume
   const cands = Object.entries(tickers)
@@ -77,7 +77,7 @@ async function main() {
   const byEx = new Map<Ticker["ex"], string[]>();
   for (const [base, t] of cands) byEx.set(t.ex, [...(byEx.get(t.ex) ?? []), base]);
   const deep = new Map<string, Analysis & { ex: Ticker["ex"] }>();
-  await Promise.all(
+  const klinesStep = () => Promise.all(
     [...byEx].map(async ([ex, bases]) => {
       const [conc, gap] = LIMITS[ex];
       let done = 0;
@@ -89,6 +89,21 @@ async function main() {
       log(`klines ${ex}: finished ${done}/${bases.length}`);
     }),
   );
+
+  // DEX pools on many chains (different host, so it runs at the same time)
+  const dexStep = async () => {
+    if (process.env.SKIP_DEX) return;
+    const dex = await fetchDex(log);
+    const prevDex = read<DexRow>("dex.json");
+    if (shrunk(dex.length, prevDex)) log(`dex: only ${dex.length} pools, keeping previous file`);
+    else write("dex.json", dex.sort((a, b) => (b.v24 ?? 0) - (a.v24 ?? 0)));
+    log(`dex: ${dex.length} pools`);
+    status.dex = { rows: dex.length };
+  };
+
+  // CoinGecko, exchange candles and DEX hit different servers: run them in parallel.
+  await Promise.all([cgStep(), klinesStep(), dexStep()]);
+  status.coingecko = { rows: cgRows.length, nextPage };
   status.klines = { wanted: cands.length, got: deep.size };
 
   // 4. merge: CoinGecko universe + exchange-only coins
@@ -101,6 +116,8 @@ async function main() {
   const used = new Set<string>();
   for (const base of cgRows) {
     const { pg: _pg, ...r } = base;
+    // A signal from a coin almost nobody trades is noise: require real volume.
+    if (r.src === "s" && (r.v ?? 0) < MIN_VOL) Object.assign(r, { src: "-", sc: 0, sig: null, why: ["data"], rsi: null });
     if (bestForSym.get(r.s) === base && tickers[r.s]) {
       r.q = r.s;
       used.add(r.s);
@@ -135,16 +152,6 @@ async function main() {
   else write("coins.json", rows, { exchanges: ok, ...counts });
   log(`coins: ${rows.length} rows (${counts.k} from 1h candles, ${counts.s} from 7d sparkline)`);
   status.coins = { rows: rows.length, ...counts };
-
-  // 5. DEX pools on many chains
-  if (!process.env.SKIP_DEX) {
-    const dex = await fetchDex(log);
-    const prevDex = read<DexRow>("dex.json");
-    if (shrunk(dex.length, prevDex)) log(`dex: only ${dex.length} pools, keeping previous file`);
-    else write("dex.json", dex.sort((a, b) => (b.v24 ?? 0) - (a.v24 ?? 0)));
-    log(`dex: ${dex.length} pools`);
-    status.dex = { rows: dex.length };
-  }
 
   status.finished = new Date().toISOString();
   status.seconds = Math.round((Date.now() - t0) / 1000);

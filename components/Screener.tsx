@@ -481,7 +481,7 @@ function DexRowView({ r, open, onToggle }: { r: DexRow; open: boolean; onToggle:
         </td>
         <td className="px-2 py-1.5 text-right tabular-nums text-zinc-300">{fmtUsd(r.v24)}</td>
         <td className={`px-2 py-1.5 text-right tabular-nums ${(r.liq ?? 0) < 10_000 ? "text-amber-400" : "text-zinc-300"}`}>{fmtUsd(r.liq)}</td>
-        <td className="px-2 py-1.5 text-right tabular-nums text-zinc-300">{fmtAge(r.age)}</td>
+        <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-zinc-300">{fmtAge(r.age)}</td>
         <td className="px-2 py-1.5 text-right tabular-nums">
           {buyPct == null ? (
             <span className="text-zinc-600">-</span>
@@ -492,7 +492,7 @@ function DexRowView({ r, open, onToggle }: { r: DexRow; open: boolean; onToggle:
           )}
         </td>
         <td className="px-2 py-1.5 text-right">
-          <SignalBadge s={r.sig} />
+          <SignalBadge s={r.sig} stable={r.why[0] === "stable"} />
         </td>
       </tr>
       {open && (

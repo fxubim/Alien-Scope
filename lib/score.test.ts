@@ -45,6 +45,9 @@ describe("scoreDex", () => {
     expect(a.sig).toBe(0);
     expect(a.risk).toEqual(expect.arrayContaining(["liq", "new"]));
   });
+  it("treats a $1 pool as stablecoin", () => {
+    expect(scoreDex({ p: 1.0, c24: 0.1, c6: 0, b1: 50, s1: 10, v24: 1e6, liq: 1e7 }).why).toEqual(["stable"]);
+  });
   it("returns no signal without trades", () => {
     expect(scoreDex({ b1: 0, s1: 0, v24: 10, liq: 50_000 }).sig).toBeNull();
   });

@@ -83,6 +83,7 @@ export function scoreCandles(closes: number[], quoteVol?: number[]): Analysis {
 }
 
 export interface DexInput {
+  p?: number | null;
   c1?: number | null;
   c6?: number | null;
   c24?: number | null;
@@ -126,6 +127,8 @@ export function scoreDex(d: DexInput): Analysis & { risk: string[] } {
   if (d.ageH != null && d.ageH < 24) risk.push("new");
   if (d.c24 != null && d.c24 < -50) risk.push("dump");
 
+  const stable = d.p != null && d.p > 0.97 && d.p < 1.03 && Math.abs(d.c24 ?? 0) < 3 && Math.abs(d.c6 ?? 0) < 2;
+  if (stable) return { score: 0, sig: null, why: ["stable"], rsi: null, risk };
   if (trades < 10 && (d.v24 ?? 0) < 1000) return { score: 0, sig: null, why: ["data"], rsi: null, risk };
 
   let sig = toSignal(score);
