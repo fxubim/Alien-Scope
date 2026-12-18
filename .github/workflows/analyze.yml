@@ -1,15 +1,19 @@
 name: Analisa koin (robot 24/7)
 
+# GitHub's own schedule is often hours late, so each run starts the next one itself
+# (workflow_dispatch with the built-in token), about 15 minutes after it started.
+# The hourly schedule only restarts the chain if it ever breaks.
 on:
   schedule:
-    - cron: "*/15 * * * *" # every 15 minutes (GitHub may delay runs a few minutes)
-  workflow_dispatch: {} # "Run workflow" button for a manual run
+    - cron: "7 * * * *"
+  workflow_dispatch: {}
   push:
-    branches: [main] # also re-run right after code changes
+    branches: [main]
     paths: ["worker/**", "lib/**", ".github/workflows/analyze.yml"]
 
 permissions:
-  contents: write # needed to push results to the `data` branch
+  contents: write # push results to the `data` branch
+  actions: write # start the next run
 
 concurrency:
   group: analyze
@@ -18,8 +22,10 @@ concurrency:
 jobs:
   analyze:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
+      - run: echo "START=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
 
       - name: Ambil hasil sebelumnya (branch data)
@@ -53,3 +59,17 @@ jobs:
           git add -A
           git commit -qm "data $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+
+      - name: Jadwalkan putaran berikutnya (~15 menit)
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          wait=$(( 840 - ($(date +%s) - START) ))
+          if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+          # only this run active? then start the next one (avoids two chains)
+          active=$(gh run list --workflow analyze.yml --limit 20 --json status \
+            --jq '[.[] | select(.status != "completed")] | length')
+          echo "active runs: $active"
+          if [ "$active" -le 1 ]; then gh workflow run analyze.yml --ref main; else echo "another run is queued, not starting one"; fi

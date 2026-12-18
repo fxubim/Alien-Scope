@@ -30,3 +30,10 @@ Proposed (awaiting OK):
 - Vercel connector got 403 creating the project; Bimo asked to import via vercel.com/new with DATA_BASE_URL env.
 - 18:25: LIVE at https://alien-scope.vercel.app — coins 5,588 (growing to ~10k), DEX 631, live prices from all 4 exchanges via sin1.
   Fix: DATA_BASE_URL on Vercel was not usable; loader now validates it and falls back to the repo `data` branch. 503s now include a `detail` reason.
+
+## v1.1 (2026-12-18) — complete data, fix stale robot, speed (local, awaiting Bimo OK to push)
+Found: GitHub cron ran only every 4-6 h; CoinGecko blocked from GitHub runners since 2026-12-16 (rotation stuck at page 11), so % changes/mcap were 2 days old.
+- Robot restarts itself via workflow_dispatch ~every 15 min (hourly cron as backup, dedupe by active-run count).
+- New sources: Bitget + KuCoin (tickers + 1h candles), CoinLore (fresh price/%1h/24h/7d/mcap/rank for ~12k coins every run).
+- Candle analysis: KLINE_MIN_VOL $3k, MAX 5000 -> ~4,700 coins (was 1,759). c1/c7 from candles fill gaps. Stale sparkline signals (>12 h) and stale % changes are dropped, not shown.
+- Web: /api/meta (75 B) polled each 60 s; big files re-downloaded only when robot output changes. Null fields stripped. Low-activity coins hidden by default (toggle). Search deferred.

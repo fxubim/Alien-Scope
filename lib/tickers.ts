@@ -2,7 +2,7 @@ import { getJson } from "./http";
 
 /** Live 24h ticker for one base symbol on its most liquid USDT market. */
 export interface Ticker {
-  ex: "bn" | "okx" | "gate" | "mexc";
+  ex: "bn" | "okx" | "gate" | "mexc" | "bg" | "kc";
   p: number; // last price
   c24: number | null; // % change 24h
   qv: number; // 24h quote (USDT) volume
@@ -54,6 +54,18 @@ export async function fetchAllTickers(timeoutMs = 12_000): Promise<{ m: Map; ok:
         if (t.symbol.endsWith("USDT"))
           put(m, t.symbol.slice(0, -4), { ex: "mexc", p: num(t.lastPrice), c24: num(t.priceChangePercent) * 100, qv: num(t.quoteVolume) });
       ok.push("mexc");
+    }),
+    getJson<any>("https://api.bitget.com/api/v2/spot/market/tickers", { timeoutMs, retries: 1 }).then((d) => {
+      for (const t of d.data ?? [])
+        if (t.symbol.endsWith("USDT"))
+          put(m, t.symbol.slice(0, -4), { ex: "bg", p: num(t.lastPr), c24: num(t.change24h) * 100, qv: num(t.quoteVolume) });
+      ok.push("bg");
+    }),
+    getJson<any>("https://api.kucoin.com/api/v1/market/allTickers", { timeoutMs, retries: 1 }).then((d) => {
+      for (const t of d.data?.ticker ?? [])
+        if (t.symbol.endsWith("-USDT"))
+          put(m, t.symbol.slice(0, -5), { ex: "kc", p: num(t.last), c24: num(t.changeRate) * 100, qv: num(t.volValue) });
+      ok.push("kc");
     }),
   ];
   await Promise.allSettled(jobs);

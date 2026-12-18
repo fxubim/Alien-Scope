@@ -1,10 +1,11 @@
 /**
- * Analysis robot. Run every ~15 min (GitHub Actions) or by hand: `npm run worker`.
+ * Analysis robot. Runs every ~15 min (GitHub Actions) or by hand: `npm run worker`.
  * Writes data/coins.json, data/dex.json, data/cg.json, data/status.json.
  *
- * Env: DATA_DIR (default "data"), CG_PAGES (40 = 10,000 coins), CG_PER_RUN (10 pages per run,
- *      so the 10,000 coins refresh once an hour at 15-min runs),
- *      MIN_VOL (10000 USD), MAX_KLINES (2500), SKIP_DEX=1, SKIP_CG=1, COINGECKO_DEMO_KEY.
+ * Env: DATA_DIR (default "data"), CG_PAGES (40 = 10,000 coins), CG_PER_RUN (10 pages per run),
+ *      CG_STALE_H (12: sparkline signals older than this are dropped), MIN_VOL (10000 USD for a
+ *      sparkline signal), KLINE_MIN_VOL (3000 USD for 1h-candle analysis), MAX_KLINES (5000),
+ *      LORE_COUNT (12000), SKIP_DEX=1, SKIP_CG=1, SKIP_LORE=1, COINGECKO_DEMO_KEY.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,15 +14,19 @@ import { scoreCandles } from "../lib/score";
 import { fetchAllTickers, type Ticker } from "../lib/tickers";
 import type { Analysis, CoinRow, DataFile, DexRow } from "../lib/types";
 import { fetchCoinGecko } from "./coingecko";
+import { fetchCoinLore, type Fresh } from "./coinlore";
 import { fetchDex } from "./dex";
-import { fetchKlines, LIMITS } from "./klines";
+import { changeOver, fetchKlines, LIMITS } from "./klines";
 
 const env = (k: string, d: number) => (process.env[k] ? Number(process.env[k]) : d);
 const DIR = process.env.DATA_DIR ?? "data";
 const CG_PAGES = env("CG_PAGES", 40);
 const CG_PER_RUN = env("CG_PER_RUN", 10);
+const CG_STALE_H = env("CG_STALE_H", 12);
 const MIN_VOL = env("MIN_VOL", 10_000);
-const MAX_KLINES = env("MAX_KLINES", 2500);
+const KLINE_MIN_VOL = env("KLINE_MIN_VOL", 3_000);
+const MAX_KLINES = env("MAX_KLINES", 5000);
+const LORE_COUNT = env("LORE_COUNT", 12_000);
 const t0 = Date.now();
 const log = (s: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)}s] ${s}`);
 
@@ -34,63 +39,93 @@ function read<T>(name: string): DataFile<T> | null {
     return null;
   }
 }
-function write<T>(name: string, rows: T[], info?: Record<string, unknown>) {
+/** Drop null fields to keep files small (the UI treats missing as null), but always keep `sig`. */
+const slim = (k: string, v: unknown) => (v === null && k !== "sig" ? undefined : v);
+function write<T>(name: string, rows: T[], info?: Record<string, unknown>, compact = true) {
   const file: DataFile<T> = { v: 1, t: Date.now(), rows, info };
-  writeFileSync(join(DIR, name), JSON.stringify(file));
+  writeFileSync(join(DIR, name), compact ? JSON.stringify(file, slim) : JSON.stringify(file));
 }
 /** Refuse to replace good data with a much smaller result (a source was down). */
 const shrunk = (next: number, prev: DataFile<unknown> | null) => !!prev && next < prev.rows.length * 0.5;
+const r2 = (x: number | null | undefined) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 100) / 100);
+
+type Deep = Analysis & { ex: Ticker["ex"]; c1: number | null; c24: number | null; c7: number | null };
 
 async function main() {
   mkdirSync(DIR, { recursive: true });
   const status: Record<string, unknown> = { started: new Date(t0).toISOString() };
 
-  // 1. live tickers from 4 exchanges
+  // 1. live tickers from 6 exchanges
   const { m: tickers, ok } = await fetchAllTickers(30_000);
   log(`tickers: ${Object.keys(tickers).length} coins from ${ok.join(",")}`);
   status.exchanges = ok;
 
-  // 2. CoinGecko 10k coins: refresh CG_PER_RUN pages per run, rotating through all CG_PAGES
+  // 2. CoinGecko 10k coins + 7d sparkline: CG_PER_RUN pages per run, rotating through CG_PAGES.
+  //    Each page remembers when it was fetched (info.pt) so stale sparkline signals can be dropped.
   type CgRow = CoinRow & { pg: number };
   const cg = read<CgRow>("cg.json");
   let cgRows: CgRow[] = cg?.rows ?? [];
   let nextPage = Number(cg?.info?.nextPage ?? 1);
+  const pageTime: Record<string, number> = { ...((cg?.info?.pt as Record<string, number>) ?? {}) };
+  const cgErrors: string[] = [];
+  let cgOk = 0;
   const cgStep = async () => {
     if (process.env.SKIP_CG) return;
     const start = cgRows.length === 0 ? 1 : nextPage;
     const pages = Array.from({ length: Math.min(CG_PER_RUN, CG_PAGES) }, (_, i) => ((start - 1 + i) % CG_PAGES) + 1);
-    const fresh = await fetchCoinGecko(pages, log);
+    const fresh = await fetchCoinGecko(pages, log, cgErrors);
     const got = new Set(fresh.map((r) => r.pg));
     const freshIds = new Set(fresh.map((r) => r.id));
     cgRows = [...cgRows.filter((r) => !got.has(r.pg) && !freshIds.has(r.id)), ...fresh];
-    const done = pages.filter((p) => got.has(p)).length;
-    nextPage = ((start - 1 + done) % CG_PAGES) + 1;
-    write("cg.json", cgRows, { nextPage });
-    log(`coingecko: refreshed pages ${pages[0]}..${pages.at(-1)} (${done} ok), ${cgRows.length} coins cached, next page ${nextPage}`);
+    for (const p of got) pageTime[p] = Date.now();
+    cgOk = got.size;
+    // Always move on, so one blocked page cannot freeze the rotation.
+    nextPage = ((start - 1 + pages.length) % CG_PAGES) + 1;
+    write("cg.json", cgRows, { nextPage, pt: pageTime }, false);
+    log(`coingecko: pages ${pages[0]}..${pages.at(-1)} (${cgOk} ok), ${cgRows.length} coins cached, next page ${nextPage}`);
   };
 
-  // 3. 1h candles for every coin with real volume
+  // 3. CoinLore: fresh price / % change / market cap for ~12k coins every run
+  let lore: Fresh[] = [];
+  const loreStep = async () => {
+    if (process.env.SKIP_LORE) return;
+    lore = await fetchCoinLore(LORE_COUNT, log);
+  };
+
+  // 4. 1h candles for every exchange-listed coin with some real volume
   const cands = Object.entries(tickers)
-    .filter(([, t]) => t.qv >= MIN_VOL)
+    .filter(([, t]) => t.qv >= KLINE_MIN_VOL)
     .sort((a, b) => b[1].qv - a[1].qv)
     .slice(0, MAX_KLINES);
   const byEx = new Map<Ticker["ex"], string[]>();
   for (const [base, t] of cands) byEx.set(t.ex, [...(byEx.get(t.ex) ?? []), base]);
-  const deep = new Map<string, Analysis & { ex: Ticker["ex"] }>();
-  const klinesStep = () => Promise.all(
-    [...byEx].map(async ([ex, bases]) => {
-      const [conc, gap] = LIMITS[ex];
-      let done = 0;
-      await pool(bases, conc, async (base) => {
-        const k = await fetchKlines(ex, base);
-        deep.set(base, { ...scoreCandles(k.c, k.qv), ex });
-        if (++done % 250 === 0) log(`klines ${ex}: ${done}/${bases.length}`);
-      }, gap);
-      log(`klines ${ex}: finished ${done}/${bases.length}`);
-    }),
-  );
+  const deep = new Map<string, Deep>();
+  const klineErr: Record<string, number> = {};
+  const klinesStep = () =>
+    Promise.all(
+      [...byEx].map(async ([ex, bases]) => {
+        const [conc, gap] = LIMITS[ex];
+        let done = 0;
+        await pool(
+          bases,
+          conc,
+          async (base) => {
+            try {
+              const k = await fetchKlines(ex, base);
+              deep.set(base, { ...scoreCandles(k.c, k.qv), ex, c1: changeOver(k.c, 1), c24: changeOver(k.c, 24), c7: changeOver(k.c, 168) });
+            } catch (e) {
+              klineErr[ex] = (klineErr[ex] ?? 0) + 1;
+              throw e;
+            }
+            if (++done % 500 === 0) log(`klines ${ex}: ${done}/${bases.length}`);
+          },
+          gap,
+        );
+        log(`klines ${ex}: finished ${done}/${bases.length}`);
+      }),
+    );
 
-  // DEX pools on many chains (different host, so it runs at the same time)
+  // 5. DEX pools on many chains (different host, so it runs at the same time)
   const dexStep = async () => {
     if (process.env.SKIP_DEX) return;
     const dex = await fetchDex(log);
@@ -101,44 +136,83 @@ async function main() {
     status.dex = { rows: dex.length };
   };
 
-  // CoinGecko, exchange candles and DEX hit different servers: run them in parallel.
-  await Promise.all([cgStep(), klinesStep(), dexStep()]);
-  status.coingecko = { rows: cgRows.length, nextPage };
-  status.klines = { wanted: cands.length, got: deep.size };
+  // All sources hit different servers: run them in parallel.
+  await Promise.all([cgStep(), loreStep(), klinesStep(), dexStep()]);
+  status.coingecko = { rows: cgRows.length, okPages: cgOk, nextPage, errors: cgErrors.slice(0, 3) };
+  status.coinlore = { rows: lore.length };
+  status.klines = { wanted: cands.length, got: deep.size, failed: klineErr };
 
-  // 4. merge: CoinGecko universe + exchange-only coins
+  // 6. merge: CoinGecko universe + CoinLore fresh numbers + exchange candles + exchange-only coins
+  const key = (sym: string, name: string) => `${sym}|${name.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
+  const loreById = new Map(lore.map((f) => [f.nameid, f]));
+  const loreByName = new Map<string, Fresh>();
+  for (const f of lore) if (!loreByName.has(key(f.s, f.n))) loreByName.set(key(f.s, f.n), f);
+  const loreBySym = new Map<string, Fresh>();
+  for (const f of lore) if (!loreBySym.has(f.s) || f.rk < loreBySym.get(f.s)!.rk) loreBySym.set(f.s, f);
   const bestForSym = new Map<string, CoinRow>();
   for (const r of cgRows) {
     const cur = bestForSym.get(r.s);
     if (!cur || (r.mc ?? 0) > (cur.mc ?? 0)) bestForSym.set(r.s, r);
   }
+
+  const now = Date.now();
   const rows: CoinRow[] = [];
   const used = new Set<string>();
+  const usedLore = new Set<string>();
+  let freshened = 0;
   for (const base of cgRows) {
-    const { pg: _pg, ...r } = base;
-    // A signal from a coin almost nobody trades is noise: require real volume.
-    if (r.src === "s" && (r.v ?? 0) < MIN_VOL) Object.assign(r, { src: "-", sc: 0, sig: null, why: ["data"], rsi: null });
-    if (bestForSym.get(r.s) === base && tickers[r.s]) {
+    const { pg, ...r } = base;
+    const best = bestForSym.get(r.s) === base;
+
+    // fresh market numbers from CoinLore (same id, or same symbol for the biggest coin with it)
+    const f = loreById.get(r.id) ?? loreByName.get(key(r.s, r.n)) ?? (best ? loreBySym.get(r.s) : undefined);
+    if (f && !usedLore.has(f.nameid)) {
+      usedLore.add(f.nameid);
+      Object.assign(r, { p: f.p, c1: r2(f.c1), c24: r2(f.c24), c7: r2(f.c7) });
+      if (f.mc) r.mc = f.mc;
+      if (f.rk) r.rk = f.rk;
+      if (f.v != null) r.v = f.v;
+      freshened++;
+    }
+
+    // sparkline signals: need real volume and a recent CoinGecko page
+    const pageAgeH = (now - (pageTime[pg] ?? 0)) / 3_600_000;
+    // no fresh source for this coin's % changes: show "-" rather than day-old numbers
+    if (!f && pageAgeH > CG_STALE_H) Object.assign(r, { c1: null, c24: null, c7: null });
+    if (r.src === "s" && ((r.v ?? 0) < MIN_VOL || pageAgeH > CG_STALE_H))
+      Object.assign(r, { src: "-", sc: 0, sig: null, why: ["data"], rsi: null });
+
+    if (best && tickers[r.s]) {
       r.q = r.s;
       used.add(r.s);
       const a = deep.get(r.s);
-      if (a) Object.assign(r, { src: "k", ex: a.ex, sc: a.score, sig: a.sig, why: a.why, rsi: a.rsi });
+      if (a) {
+        Object.assign(r, { src: "k", ex: a.ex, sc: a.score, sig: a.sig, why: a.why, rsi: a.rsi });
+        if (r.c1 == null) r.c1 = a.c1;
+        if (r.c7 == null) r.c7 = a.c7;
+      }
     }
     rows.push(r);
   }
   for (const [sym, t] of Object.entries(tickers)) {
     if (used.has(sym) || t.qv < 1_000) continue;
     const a = deep.get(sym);
+    const f = loreBySym.get(sym);
+    const known = f && !usedLore.has(f.nameid) ? f : undefined;
     rows.push({
       id: `x:${sym}`,
       s: sym,
-      n: sym,
+      n: known?.n || sym,
+      rk: known?.rk || undefined,
       p: Number(t.p.toPrecision(6)),
-      c24: t.c24 == null ? null : Math.round(t.c24 * 100) / 100,
+      c1: a?.c1 ?? r2(known?.c1),
+      c24: r2(t.c24),
+      c7: a?.c7 ?? r2(known?.c7),
       v: Math.round(t.qv),
+      mc: known?.mc ?? null,
       q: sym,
       ex: a?.ex ?? t.ex,
-      src: a ? "k" : "-",
+      src: a && a.sig !== null ? "k" : "-",
       sc: a?.score ?? 0,
       sig: a ? a.sig : null,
       why: a?.why ?? ["data"],
@@ -146,16 +220,19 @@ async function main() {
     });
   }
   rows.sort((a, b) => (b.mc ?? 0) - (a.mc ?? 0) || (b.v ?? 0) - (a.v ?? 0));
+
   const prevCoins = read<CoinRow>("coins.json");
-  const counts = { k: rows.filter((r) => r.src === "k").length, s: rows.filter((r) => r.src === "s").length };
+  const counts = { k: rows.filter((r) => r.src === "k").length, s: rows.filter((r) => r.src === "s").length, fresh: freshened };
   if (shrunk(rows.length, prevCoins)) log(`coins: only ${rows.length} rows, keeping previous file`);
   else write("coins.json", rows, { exchanges: ok, ...counts });
-  log(`coins: ${rows.length} rows (${counts.k} from 1h candles, ${counts.s} from 7d sparkline)`);
+  log(`coins: ${rows.length} rows (${counts.k} from 1h candles, ${counts.s} from 7d sparkline, ${freshened} freshened by CoinLore)`);
   status.coins = { rows: rows.length, ...counts };
 
   status.finished = new Date().toISOString();
   status.seconds = Math.round((Date.now() - t0) / 1000);
   writeFileSync(join(DIR, "status.json"), JSON.stringify(status, null, 1));
+  // tiny file the website polls to know whether the big files changed
+  writeFileSync(join(DIR, "meta.json"), JSON.stringify({ t: Date.now(), coins: rows.length, ok }));
   log("done");
 }
 

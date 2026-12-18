@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ago, fmtAge, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
 import { CHAIN_LABEL, reasonText, RISK_TEXT, SIGNAL_LABEL, sigKey } from "@/lib/reasons";
 import type { CoinRow, DataFile, DexRow, Signal } from "@/lib/types";
@@ -12,8 +12,8 @@ type SortDir = 1 | -1;
 const PAGE = 100;
 const SIGNALS: Signal[] = [2, 1, 0, -1, -2, null];
 const IMG = "https://coin-images.coingecko.com/coins/images/";
-const TV_EX: Record<string, string> = { bn: "BINANCE", okx: "OKX", gate: "GATEIO", mexc: "MEXC" };
-const EX_NAME: Record<string, string> = { bn: "Binance", okx: "OKX", gate: "Gate", mexc: "MEXC" };
+const TV_EX: Record<string, string> = { bn: "BINANCE", okx: "OKX", gate: "GATEIO", mexc: "MEXC", bg: "BITGET", kc: "KUCOIN" };
+const EX_NAME: Record<string, string> = { bn: "Binance", okx: "OKX", gate: "Gate", mexc: "MEXC", bg: "Bitget", kc: "KuCoin" };
 const DS_CHAIN: Record<string, string> = { eth: "ethereum", polygon_pos: "polygon", avax: "avalanche", "sui-network": "sui" };
 
 const VOL_OPTS = [0, 10_000, 100_000, 1_000_000, 10_000_000];
@@ -87,17 +87,33 @@ export default function Screener() {
   const [minMc, setMinMc] = useState(0);
   const [chain, setChain] = useState("all");
   const [hideRisky, setHideRisky] = useState(false);
+  const [showQuiet, setShowQuiet] = useState(false);
   const [sortCex, setSortCex] = useState<[string, SortDir]>(["mc", -1]);
   const [sortDex, setSortDex] = useState<[string, SortDir]>(["v24", -1]);
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
 
+  const metaT = useRef<number | null>(null);
   const loadData = useCallback(async () => {
     const [c, d] = await Promise.all([getJson<DataFile<CoinRow>>("/api/coins"), getJson<DataFile<DexRow>>("/api/dex")]);
-    if (c) setCoins(c);
-    if (d) setDex(d);
+    // the robot drops null fields to keep files small; restore `sig: null` for "Data kurang"
+    if (c) {
+      for (const r of c.rows) r.sig ??= null;
+      setCoins(c);
+    }
+    if (d) {
+      for (const r of d.rows) r.sig ??= null;
+      setDex(d);
+    }
     setErr(!c && !d);
   }, []);
+  const checkMeta = useCallback(async () => {
+    if (document.visibilityState !== "visible") return;
+    const m = await getJson<{ t: number }>("/api/meta");
+    if (!m) return;
+    if (metaT.current !== null && m.t !== metaT.current) loadData();
+    metaT.current = m.t;
+  }, [loadData]);
   const loadLive = useCallback(async () => {
     if (document.visibilityState !== "visible") return;
     const l = await getJson<Live>("/api/live");
@@ -107,13 +123,14 @@ export default function Screener() {
   useEffect(() => {
     loadData();
     loadLive();
-    const a = setInterval(loadData, 120_000);
+    checkMeta();
+    const a = setInterval(checkMeta, 60_000);
     const b = setInterval(loadLive, 30_000);
     const c = setInterval(() => setNow(Date.now()), 5_000);
     return () => [a, b, c].forEach(clearInterval);
-  }, [loadData, loadLive]);
+  }, [loadData, loadLive, checkMeta]);
 
-  useEffect(() => setPage(0), [tab, q, sigs, minVol, minMc, chain, hideRisky, sortCex, sortDex]);
+  useEffect(() => setPage(0), [tab, q, sigs, minVol, minMc, chain, hideRisky, showQuiet, sortCex, sortDex]);
 
   // CEX rows with live prices laid over the robot's data
   const cexRows = useMemo(() => {
@@ -124,13 +141,17 @@ export default function Screener() {
     });
   }, [coins, live]);
 
-  const needle = q.trim().toLowerCase();
+  const dq = useDeferredValue(q);
+  const needle = dq.trim().toLowerCase();
   const sigOk = (s: Signal) => sigs.size === 0 || sigs.has(sigKey(s));
 
   const cexView = useMemo(() => {
+    // Coins almost nobody trades ("Data kurang") are hidden unless asked for, searched or picked.
+    const quietOk = showQuiet || !!needle || sigs.has("null");
     const out = cexRows.filter(
       (r) =>
         sigOk(r.sig) &&
+        (quietOk || r.sig !== null || r.why[0] === "stable") &&
         (r.v ?? 0) >= minVol &&
         (minMc === 0 || (r.mc ?? 0) >= minMc) &&
         (!needle || r.s.toLowerCase().includes(needle) || r.n.toLowerCase().includes(needle)),
@@ -139,7 +160,7 @@ export default function Screener() {
     const key = k === "sig" ? (r: CoinRow) => r.sig : (r: CoinRow) => (r as unknown as Record<string, unknown>)[k];
     return out.sort((a, b) => cmp(key(a), key(b), dir));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cexRows, sigs, minVol, minMc, needle, sortCex]);
+  }, [cexRows, sigs, minVol, minMc, needle, sortCex, showQuiet]);
 
   const dexView = useMemo(() => {
     if (!dex) return [];
@@ -168,7 +189,7 @@ export default function Screener() {
   const chains = useMemo(() => [...new Set(dex?.rows.map((r) => r.ch) ?? [])], [dex]);
 
   const dataT = tab === "cex" ? coins?.t : dex?.t;
-  const stale = dataT ? now - dataT > 60 * 60_000 : false;
+  const stale = dataT ? now - dataT > 45 * 60_000 : false;
 
   const toggleSig = (s: Signal) =>
     setSigs((prev) => {
@@ -203,7 +224,7 @@ export default function Screener() {
       </header>
 
       {err && <div className="mt-3 rounded border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">Data belum siap. Robot analisa belum pernah jalan atau sedang gangguan.</div>}
-      {stale && <div className="mt-3 rounded border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">Analisa terakhir lebih dari 1 jam lalu. Robot mungkin tertunda; harga tetap live.</div>}
+      {stale && <div className="mt-3 rounded border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">Analisa terakhir {ago(dataT, now)}. Robot sedang tertunda; harga tetap live.</div>}
 
       <div className="mt-4 flex gap-1 border-b border-zinc-800">
         {(
@@ -270,6 +291,11 @@ export default function Screener() {
                 </option>
               ))}
             </select>
+          </label>
+        ) : null}
+        {tab === "cex" ? (
+          <label className="flex items-center gap-1 text-zinc-400">
+            <input type="checkbox" checked={showQuiet} onChange={(e) => setShowQuiet(e.target.checked)} /> Tampilkan koin sepi (Data kurang)
           </label>
         ) : (
           <>
@@ -359,7 +385,7 @@ export default function Screener() {
           volume, dan tanda risiko). Sinyal bisa salah, terutama untuk koin kecil dan token baru. Selalu riset sendiri (DYOR) dan jangan pakai uang yang tidak siap hilang.
         </p>
         <p>
-          Data: CoinGecko, Binance, OKX, Gate, MEXC, GeckoTerminal. Skor: Strong Buy ≥ 4, Buy ≥ 2, Sell ≤ -2, Strong Sell ≤ -4. Koin dengan data transaksi terlalu sedikit diberi label &quot;Data kurang&quot;.
+          Data: CoinGecko, CoinLore, Binance, OKX, Bitget, KuCoin, Gate, MEXC, GeckoTerminal. Skor: Strong Buy ≥ 4, Buy ≥ 2, Sell ≤ -2, Strong Sell ≤ -4. Koin dengan data transaksi terlalu sedikit diberi label &quot;Data kurang&quot;.
         </p>
       </footer>
     </div>
@@ -385,7 +411,7 @@ function CexRow({ r, open, onToggle }: { r: CoinRow & { live: boolean }; open: b
           <div className="flex items-center gap-2">
             {r.img ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={IMG + r.img} alt="" width={20} height={20} loading="lazy" className="h-5 w-5 rounded-full" />
+              <img src={IMG + r.img} alt="" width={20} height={20} loading="lazy" decoding="async" className="h-5 w-5 rounded-full" />
             ) : (
               <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-700 text-[9px]">{r.s.slice(0, 2)}</span>
             )}

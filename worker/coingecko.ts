@@ -11,7 +11,7 @@ const pct = (x: number | null | undefined) => (x == null || !Number.isFinite(x) 
  * The given pages (250 coins each) from CoinGecko /coins/markets with 7d hourly sparkline,
  * each analysed from the sparkline. Stops early on repeated failure and returns what it has.
  */
-export async function fetchCoinGecko(pageList: number[], log: (s: string) => void): Promise<(CoinRow & { pg: number })[]> {
+export async function fetchCoinGecko(pageList: number[], log: (s: string) => void, errors: string[] = []): Promise<(CoinRow & { pg: number })[]> {
   const key = process.env.COINGECKO_DEMO_KEY;
   const headers: Record<string, string> = key ? { "x-cg-demo-api-key": key } : {};
   const gap = key ? 2_200 : 6_500; // demo: 30/min; keyless: be gentle
@@ -33,7 +33,10 @@ export async function fetchCoinGecko(pageList: number[], log: (s: string) => voi
           id: c.id,
           s: String(c.symbol).toUpperCase(),
           n: c.name,
-          img: typeof c.image === "string" && c.image.startsWith(IMG_PREFIX) ? c.image.slice(IMG_PREFIX.length).replace("/large/", "/thumb/") : undefined,
+          img:
+            typeof c.image === "string" && c.image.startsWith(IMG_PREFIX)
+              ? c.image.slice(IMG_PREFIX.length).replace("/large/", "/thumb/").split("?")[0]
+              : undefined,
           rk: c.market_cap_rank ?? undefined,
           p: sig6(c.current_price)!,
           c1: pct(c.price_change_percentage_1h_in_currency),
@@ -52,6 +55,7 @@ export async function fetchCoinGecko(pageList: number[], log: (s: string) => voi
       log(`coingecko page ${page}: total ${rows.length}`);
     } catch (e) {
       failures++;
+      errors.push(`page ${page}: ${(e as Error).message}`.slice(0, 160));
       log(`coingecko page ${page} failed: ${(e as Error).message}`);
       if (failures >= 3) break;
     }
