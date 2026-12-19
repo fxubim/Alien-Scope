@@ -1,0 +1,36 @@
+{
+ "started": "2026-12-19T11:22:45.352Z",
+ "exchanges": [
+  "okx",
+  "kc",
+  "bg",
+  "mexc",
+  "bn",
+  "gate"
+ ],
+ "dex": {
+  "rows": 628
+ },
+ "coingecko": {
+  "rows": 9983,
+  "okPages": 10,
+  "nextPage": 31,
+  "errors": []
+ },
+ "coinlore": {
+  "rows": 11999
+ },
+ "klines": {
+  "wanted": 5000,
+  "got": 5000,
+  "failed": {}
+ },
+ "coins": {
+  "rows": 13286,
+  "k": 4992,
+  "s": 902,
+  "fresh": 4131
+ },
+ "finished": "2026-12-19T11:29:45.805Z",
+ "seconds": 420
+}
