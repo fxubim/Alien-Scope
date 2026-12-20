@@ -1,10 +1,47 @@
 @import "tailwindcss";
 
+/* Design tokens: use these names (bg-surface, text-up, border-line...) instead of raw colors. */
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --color-canvas: #07080b; /* page background */
+  --color-surface: #0e1014; /* cards, table header */
+  --color-surface-2: #15181e; /* hover, inputs */
+  --color-line: #22262e; /* borders */
+  --color-line-strong: #343a45;
+  --color-ink: #f4f4f5; /* primary text */
+  --color-ink-2: #c4c4cc; /* secondary text */
+  --color-muted: #7c7c88; /* hints */
+  --color-brand: #a3e635; /* Alien Scope lime */
+  --color-up: #34d399; /* price up / buy */
+  --color-down: #fb7185; /* price down / sell */
+  --color-warn: #fbbf24;
+}
+
 :root {
   color-scheme: dark;
 }
 body {
-  background: #09090b;
-  color: #e4e4e7;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background:
+    radial-gradient(1200px 500px at 85% -10%, rgb(163 230 53 / 0.07), transparent 60%),
+    radial-gradient(900px 400px at -10% 0%, rgb(52 211 153 / 0.05), transparent 60%),
+    var(--color-canvas);
+  background-attachment: fixed;
+  color: var(--color-ink-2);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: rgb(163 230 53 / 0.3);
+}
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
 }

@@ -1,14 +1,28 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Geist, Geist_Mono } from "next/font/google";
+import { SITE_DESC, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
+const sans = Geist({ subsets: ["latin"], variable: "--font-geist-sans" });
+const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" });
+
 export const metadata: Metadata = {
-  title: "Crypto Screener Live — sinyal Buy/Sell 10.000 koin",
-  description: "Screener crypto live 24/7: ribuan koin dan token DEX semua chain dengan sinyal teknikal otomatis.",
+  metadataBase: new URL(SITE_URL),
+  title: { default: SITE_TITLE, template: `%s · ${SITE_NAME}` },
+  description: SITE_DESC,
+  applicationName: SITE_NAME,
+  keywords: ["crypto screener", "screener crypto", "sinyal crypto", "sinyal buy sell crypto", "RSI crypto", "screener koin", "token DEX", "altcoin", "Indonesia"],
+  alternates: { canonical: "/" },
+  openGraph: { type: "website", url: "/", siteName: SITE_NAME, title: SITE_TITLE, description: SITE_DESC, locale: "id_ID" },
+  twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESC },
+  robots: { index: true, follow: true },
 };
+
+export const viewport: Viewport = { themeColor: "#07080b", colorScheme: "dark" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id">
+    <html lang="id" className={`${sans.variable} ${mono.variable}`}>
       <body>{children}</body>
     </html>
   );
