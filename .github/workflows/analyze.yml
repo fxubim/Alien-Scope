@@ -53,6 +53,8 @@ jobs:
       - name: Simpan hasil ke branch data
         run: |
           cd data
+          # the data branch is not a website: tell Vercel not to build it
+          echo '{"git":{"deploymentEnabled":false}}' > vercel.json
           git init -q -b data
           git config user.name "screener-bot"
           git config user.email "screener-bot@users.noreply.github.com"
