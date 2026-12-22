@@ -1,14 +1,14 @@
-# Palung
+# Alien Call
 
 Web animasi yang memantau koin Solana yang baru lahir dan mengelompokkannya per narasi, secara langsung. Terpisah dari Alien Scope.
 
 ## Membuka
 
 ```
-node narasi-solana/serve.mjs
+node serve.mjs
 ```
 
-Lalu buka http://localhost:4321. Tidak ada pustaka yang perlu dipasang, tidak ada akun, tidak ada kunci API.
+Jalankan dari folder ini, lalu buka http://localhost:4321. Tidak ada pustaka yang perlu dipasang, tidak ada akun, tidak ada kunci API.
 
 ## Membaca layarnya
 
@@ -34,4 +34,4 @@ Bobotnya pilihan aturan, belum diuji terhadap hasil pasar. Tab Riwayat sinyal me
 - Lonjakan peluncuran baru bisa dihitung setelah sekitar 25 menit pemantauan.
 - Isi unggahan X tidak dibaca, hanya tautan yang dipasang pembuat koin.
 
-Sumber: Jupiter Tokens API V2 dan DexScreener. Uji: `node --test narasi-solana/test/narrative.check.mjs`.
+Sumber: Jupiter Tokens API V2 dan DexScreener. Uji: `node --test test/narrative.check.mjs`.

@@ -146,9 +146,10 @@ export function discover(coins, { minDevs = 3 } = {}) {
   const out = [];
   for (const [key, cs] of raw) {
     const ids = new Set(cs.map((c) => c.id));
+    const label = labelFor(key.startsWith("t:") ? key.slice(2) : null, cs).toLowerCase();
     const twin = out.find((o) => {
       const v = overlap(o.ids, ids);
-      return v.min >= 0.7 && v.max >= 0.5;
+      return (v.min >= 0.7 && v.max >= 0.5) || (v.min >= 0.3 && o.name === label);
     });
     const source = key.startsWith("s:") ? { url: cs.find((c) => c._src === key.slice(2)), n: cs.length } : null;
     if (source) source.url = [source.url.tw, source.url.web].find((u) => sourceKey(u) === key.slice(2));
@@ -156,9 +157,9 @@ export function discover(coins, { minDevs = 3 } = {}) {
       for (const c of cs) if (!twin.ids.has(c.id)) (twin.ids.add(c.id), twin.coins.push(c));
       if (source && !(twin.source?.n >= source.n)) twin.source = source;
       twin.term ??= key.startsWith("t:") ? key.slice(2) : null;
-    } else out.push({ key, term: key.startsWith("t:") ? key.slice(2) : null, ids, coins: [...cs], source });
+    } else out.push({ key, term: key.startsWith("t:") ? key.slice(2) : null, ids, coins: [...cs], source, name: label });
   }
-  return out.map((o) => ({ ...o, label: labelFor(o.term, o.coins), kind: "baru" }));
+  return out.map(({ name, ...o }) => ({ ...o, label: labelFor(o.term, o.coins), kind: "baru" }));
 }
 
 /**
@@ -247,7 +248,8 @@ export function analyze(coins, covered, now, { prev = new Map(), maxThemes = 18,
     if (c._th) byTheme.get(c._th).push(c);
   }
   const themes = THEMES.map((t) => ({ key: "tema:" + t.key, label: t.label, kind: "tema", coins: byTheme.get(t.key), ids: new Set(byTheme.get(t.key).map((c) => c.id)), source: null }))
-    .filter((t) => t.coins.length >= 3);
+    // tema yang isinya hampir sama dengan satu kelompok khusus tidak perlu tampil dua kali
+    .filter((t) => t.coins.length >= 3 && !found.some((f) => { const v = overlap(f.ids, t.ids); return v.max >= 0.75; }));
   const themeLabel = Object.fromEntries(THEMES.map((t) => [t.key, t.label]));
 
   const finish = (x) => {

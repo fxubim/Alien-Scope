@@ -43,6 +43,18 @@ test("discover menggabungkan kata kembar dan sumber bersama", () => {
   assert.equal(g[0].source.url, tw);
   assert.equal(g[0].source.n, 3);
 });
+test("discover tidak menampilkan narasi bernama sama dua kali", () => {
+  const tw = "https://x.com/a/status/88";
+  const cs = [...Array(12)].map((_, i) => coin({ n: "Miso", s: "MISO", tw: i < 4 ? tw : null }));
+  const g = discover(cs);
+  assert.equal(g.length, 1);
+  assert.equal(g[0].coins.length, 12);
+  assert.equal(g[0].source.n, 4);
+});
+test("tema yang isinya sama dengan kelompok khusus disembunyikan", () => {
+  const r = analyze([1, 2, 3].map(() => coin({ n: "Cat", s: "CAT" })), cover(69), NOW);
+  assert.deepEqual(r.list.map((x) => x.kind), ["baru"]);
+});
 test("discover menemukan sumber sama walau nama berbeda", () => {
   const tw = "https://x.com/a/status/77";
   const g = discover([coin({ n: "Alfa", tw }), coin({ n: "Beta", tw }), coin({ n: "Gama", tw })]);

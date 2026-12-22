@@ -18,4 +18,4 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end("Tidak ditemukan");
   }
-}).listen(port, "127.0.0.1", () => console.log(`Palung terbuka di http://localhost:${port}`));
+}).listen(port, "127.0.0.1", () => console.log(`Alien Call terbuka di http://localhost:${port}`));
