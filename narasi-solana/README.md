@@ -1,0 +1,37 @@
+# Palung
+
+Web animasi yang memantau koin Solana yang baru lahir dan mengelompokkannya per narasi, secara langsung. Terpisah dari Alien Scope.
+
+## Membuka
+
+```
+node narasi-solana/serve.mjs
+```
+
+Lalu buka http://localhost:4321. Tidak ada pustaka yang perlu dipasang, tidak ada akun, tidak ada kunci API.
+
+## Membaca layarnya
+
+- Satu gelembung adalah satu narasi. Isinya koin, titik terang dari dasar adalah koin yang baru lahir.
+- Kedalaman menunjukkan seberapa ramai narasi itu (trader per jam dan nilai pasar koin terbesarnya). Di permukaan berarti sudah viral.
+- Warna dan gelembung kecil menunjukkan kecepatan. Merah berarti naik cepat.
+- Yang dicari: merah tapi masih dalam. Daftar di samping diurutkan dengan cara itu.
+
+## Dari mana narasinya
+
+1. Muncul sendiri: minimal tiga pembuat berbeda memakai kata yang sama, atau menautkan unggahan X/TikTok yang sama.
+2. Tema luas dari daftar kata di `engine/lexicon.js` (AI, politik, anjing, Natal, dan lain-lain).
+
+## Skor
+
+`kecepatan` = lonjakan peluncuran (30), trader 5 menit (30), volume dibanding rata-rata sejam (20), porsi pembelian (10), koin yang bertahan (10).
+`sinyal awal` = kecepatan × (1 − 0,7 × keramaian).
+Bobotnya pilihan aturan, belum diuji terhadap hasil pasar. Tab Riwayat sinyal mencatat hasilnya supaya bisa dinilai.
+
+## Batasan
+
+- Data hanya terkumpul selama halaman terbuka (tab boleh di belakang) dan disimpan di browser itu saja.
+- Lonjakan peluncuran baru bisa dihitung setelah sekitar 25 menit pemantauan.
+- Isi unggahan X tidak dibaca, hanya tautan yang dipasang pembuat koin.
+
+Sumber: Jupiter Tokens API V2 dan DexScreener. Uji: `node --test narasi-solana/test/narrative.check.mjs`.

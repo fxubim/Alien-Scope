@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Palung: narasi koin baru Solana sebelum viral</title>
+<meta name="description" content="Pantau narasi koin Solana yang baru lahir secara langsung, dari dasar laut sampai naik ke permukaan.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://*.jup.ag; connect-src https://api.jup.ag https://api.dexscreener.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#d8ebe6">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section class="sea" aria-label="Peta kedalaman narasi">
+    <header>
+      <h1>Palung</h1>
+      <p>Narasi koin baru Solana, sebelum naik ke permukaan.</p>
+    </header>
+    <canvas id="sea" aria-hidden="true"></canvas>
+    <p id="wait" class="wait">Menurunkan jaring ke dasar. Koin pertama muncul dalam beberapa detik.</p>
+    <footer>
+      <p id="live"></p>
+      <button id="pause" type="button">Jeda animasi</button>
+    </footer>
+  </section>
+  <aside class="book">
+    <nav role="tablist" aria-label="Isi catatan">
+      <button type="button" role="tab" id="tab-narasi" aria-controls="view" aria-selected="true" data-tab="narasi">Narasi</button>
+      <button type="button" role="tab" id="tab-baru" aria-controls="view" aria-selected="false" data-tab="baru" tabindex="-1">Baru lahir</button>
+      <button type="button" role="tab" id="tab-riwayat" aria-controls="view" aria-selected="false" data-tab="riwayat" tabindex="-1">Riwayat sinyal</button>
+    </nav>
+    <p id="alert" class="alert" role="alert" hidden></p>
+    <div id="view" role="tabpanel" aria-labelledby="tab-narasi" tabindex="-1"></div>
+  </aside>
+</main>
+<noscript>Halaman ini butuh JavaScript untuk mengambil data langsung.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
