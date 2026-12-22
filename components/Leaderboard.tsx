@@ -147,6 +147,7 @@ export default function Leaderboard({ rows, info }: { rows: FlowRow[]; info: Flo
                     </td>
                     <td>
                       <Tug b={r.wb} s={r.ws} max={max} />
+                      {r.min < 60 && <p className="text-center text-xs text-muted">{r.min} menit terakhir</p>}
                     </td>
                     <td className="text-xs"><Pair b={r.sb} s={r.ss} /></td>
                     <td className="text-xs"><Pair b={r.kb} s={r.ks} /></td>

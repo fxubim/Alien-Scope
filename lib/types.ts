@@ -58,6 +58,7 @@ export interface DexRow {
   sig: Signal;
   why: string[];
   risk: string[];
+  at?: number; // when this row was read (ms); part of the pools is re-read only every second run
 }
 
 /** One token in smart.json: who bought and who sold in the last hour (trades >= info.minUsd). */

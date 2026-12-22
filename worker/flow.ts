@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { addTrades, countFlow, isBot, isSmart, type Ledger, MIN_USD, normWallet, pickPools, pruneLedger, scoreFlow, type Trade } from "../lib/flow";
-import { getJson, sleep } from "../lib/http";
 import type { DexRow, FlowInfo, FlowRow, SignalRow } from "../lib/types";
-import { GT_GAP_MS } from "./dex";
+import { gtJson } from "./dex";
 
 const API = "https://api.geckoterminal.com/api/v2/networks";
 const PAGE_MAX = 300; // trades per call
@@ -37,15 +36,19 @@ function loadKols(log: (s: string) => void) {
   return m;
 }
 
-/** Read the latest big trades of the busiest DEX tokens and count who is buying and selling. One call per token. */
-export async function fetchFlow(dex: DexRow[], prev: FlowState | null, max: number, log: (s: string) => void) {
+/** Read the latest big trades of the busiest DEX tokens and count who is buying and selling. One call per token, no new calls after `stopAt`. */
+export async function fetchFlow(dex: DexRow[], prev: FlowState | null, max: number, stopAt: number, log: (s: string) => void) {
   const state: FlowState = prev ?? { since: Date.now(), cur: {}, w: {} };
   const kols = loadKols(log);
   const picked = pickPools(dex, max);
   const got: { r: DexRow; trades: Trade[]; full: boolean; at: number }[] = [];
-  for (const r of picked) {
+  for (const [i, r] of picked.entries()) {
+    if (Date.now() >= stopAt) {
+      log(`flow: out of time, skipped the last ${picked.length - i} tokens`);
+      break;
+    }
     try {
-      const d = await getJson<{ data: any[] }>(`${API}/${r.ch}/pools/${r.pool}/trades?trade_volume_in_usd_greater_than=${MIN_USD}`, { retries: 1, backoff429Ms: 30_000 });
+      const d = await gtJson<{ data: any[] }>(`${API}/${r.ch}/pools/${r.pool}/trades?trade_volume_in_usd_greater_than=${MIN_USD}`);
       const trades = parseTrades(d.data);
       const at = Date.now();
       const cur = state.cur[r.id] ?? 0;
@@ -55,7 +58,6 @@ export async function fetchFlow(dex: DexRow[], prev: FlowState | null, max: numb
     } catch (e) {
       log(`flow ${r.id} failed: ${(e as Error).message}`);
     }
-    await sleep(GT_GAP_MS);
   }
   const now = Date.now();
   state.w = pruneLedger(state.w, now, 40_000);
@@ -81,12 +83,11 @@ export async function fetchPoolPrices(items: SignalRow[], log: (s: string) => vo
   for (const [ch, pools] of byNet)
     for (let i = 0; i < pools.length; i += 30) {
       try {
-        const d = await getJson<{ data: any[] }>(`${API}/${ch}/pools/multi/${pools.slice(i, i + 30).join(",")}`, { retries: 1, backoff429Ms: 30_000 });
+        const d = await gtJson<{ data: any[] }>(`${API}/${ch}/pools/multi/${pools.slice(i, i + 30).join(",")}`);
         for (const { attributes: a } of d.data ?? []) if (Number(a.base_token_price_usd) > 0) out.set(`${ch}:${a.address}`, Number(a.base_token_price_usd));
       } catch (e) {
         log(`pool prices ${ch} failed: ${(e as Error).message}`);
       }
-      await sleep(GT_GAP_MS);
-    }
+      }
   return out;
 }

@@ -23,19 +23,24 @@ export type Pos = [held: number, cost: number, pnl: number, closedCost: number, 
 export type Ledger = Record<string, Record<string, Pos>>;
 
 const MAJORS = new Set(
-  ("SOL WSOL ETH WETH STETH WSTETH CBETH WEETH BTC WBTC CBBTC BTCB BNB WBNB AVAX WAVAX POL WPOL MATIC WMATIC TON WTON PTON SUI TRX WTRX OP ARB " +
+  ("SOL WSOL ETH WETH WETH.E STETH WSTETH CBETH WEETH BTC WBTC CBBTC BTCB BTC.B CIRBTC BNB WBNB AVAX WAVAX POL WPOL MATIC WMATIC TON WTON PTON SUI TRX WTRX OP ARB " +
     "USDT USDC USDC.E USDT0 USD1 USDE DAI FDUSD BUSD USDD PYUSD USDS USDBC TUSD FRAX EURC").split(" "),
 );
 export const isMajor = (sym: string) => MAJORS.has(sym.replace(/[^\w.]/g, "").toUpperCase());
 
 export const normWallet = (w: string) => (/^0x/i.test(w) ? w.toLowerCase() : w);
 
-/** Busiest tradable tokens right now: one pool per token, no stablecoins/wrapped majors, no chain takes over. */
-export function pickPools(rows: DexRow[], max: number, perChain = Math.ceil(max / 2.5)): DexRow[] {
+/**
+ * Busiest tradable tokens right now: one pool per token, no stablecoins/wrapped majors, no chain takes over.
+ * The top `minPerChain` of every chain come first, so quieter chains (Ethereum, Arbitrum, ...) are always
+ * covered and are not the ones dropped when the robot runs out of time.
+ */
+export function pickPools(rows: DexRow[], max: number, perChain = Math.ceil(max / 2.5), minPerChain = 2): DexRow[] {
   const heat = (r: DexRow) => Math.log10(1 + (r.v1 ?? 0)) * Math.log10(1 + (r.ub1 ?? 0) + (r.us1 ?? 0));
   const seen = new Set<string>();
   const chain: Record<string, number> = {};
-  const out: DexRow[] = [];
+  const first: DexRow[] = [];
+  const rest: DexRow[] = [];
   for (const r of rows
     .filter((r) => r.tok && r.why[0] !== "stable" && !isMajor(r.s) && (r.liq ?? 0) >= 10_000 && (r.v1 ?? 0) >= 2_000 && (r.ub1 ?? 0) + (r.us1 ?? 0) >= 15)
     .sort((a, b) => heat(b) - heat(a))) {
@@ -43,10 +48,9 @@ export function pickPools(rows: DexRow[], max: number, perChain = Math.ceil(max 
     if (seen.has(k) || (chain[r.ch] ?? 0) >= perChain) continue;
     seen.add(k);
     chain[r.ch] = (chain[r.ch] ?? 0) + 1;
-    out.push(r);
-    if (out.length >= max) break;
+    (chain[r.ch] <= minPerChain ? first : rest).push(r);
   }
-  return out;
+  return [...first, ...rest].slice(0, max);
 }
 
 /** Add new trades (oldest first) to the ledger. Profit only counts for tokens we saw the wallet buy. */
@@ -135,6 +139,7 @@ export function countFlow(trades: Trade[], now: number, full: boolean, smart: (w
   return f;
 }
 
+/** Wallet codes end with the minutes the trades cover, because very busy tokens fill the API limit in under an hour. */
 export function scoreFlow(f: FlowCounts & Pick<FlowRow, "ub" | "us" | "c1" | "c6">): { sc: number; why: string[] } {
   let sc = 0;
   const why: string[] = [];
@@ -145,10 +150,10 @@ export function scoreFlow(f: FlowCounts & Pick<FlowRow, "ub" | "us" | "c1" | "c6
   const wallets = f.wb + f.ws;
   if (wallets >= 5) {
     const r = f.wb / wallets;
-    if (r >= 0.65) add(2, `wal+:${f.wb}/${f.ws}`);
-    else if (r >= 0.55) add(1, `wal+:${f.wb}/${f.ws}`);
-    else if (r <= 0.35) add(-2, `wal-:${f.wb}/${f.ws}`);
-    else if (r <= 0.45) add(-1, `wal-:${f.wb}/${f.ws}`);
+    if (r >= 0.65) add(2, `wal+:${f.wb}/${f.ws}/${f.min}`);
+    else if (r >= 0.55) add(1, `wal+:${f.wb}/${f.ws}/${f.min}`);
+    else if (r <= 0.35) add(-2, `wal-:${f.wb}/${f.ws}/${f.min}`);
+    else if (r <= 0.45) add(-1, `wal-:${f.wb}/${f.ws}/${f.min}`);
     const u = f.bu / (f.bu + f.su || 1);
     if (u >= 0.6) add(1, `usd+:${Math.round(u * 100)}`);
     else if (u <= 0.4) add(-1, `usd-:${Math.round((1 - u) * 100)}`);

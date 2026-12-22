@@ -44,6 +44,9 @@ export default async function Page() {
               <b className="text-ink">KOL</b> dicocokkan dengan daftar dompet yang diisi pengelola. {info.kols ? `Saat ini ada ${info.kols} dompet di daftar.` : "Daftarnya masih kosong, jadi kolom KOL belum terisi."}
             </p>
             <p>
+              Sumber data memberi paling banyak 300 transaksi per token. Untuk token yang sangat ramai itu tidak sampai 1 jam, dan menitnya ditulis di bawah angkanya.
+            </p>
+            <p>
               Satu dompet dihitung beli kalau pembeliannya lebih besar dari penjualannya. Dompet dengan {BOT_TRADES} transaksi besar atau lebih per jam di satu token dianggap bot dan tidak dihitung. Satu orang bisa
               punya banyak dompet, jadi jumlah dompet bukan jumlah orang.
             </p>

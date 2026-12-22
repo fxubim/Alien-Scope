@@ -6,7 +6,9 @@
  * Env: DATA_DIR (default "data"), CG_PAGES (40 = 10,000 coins), CG_PER_RUN (10 pages per run),
  *      CG_STALE_H (12: sparkline signals older than this are dropped), MIN_VOL (10000 USD for a
  *      sparkline signal), KLINE_MIN_VOL (3000 USD for 1h-candle analysis), MAX_KLINES (5000),
- *      LORE_COUNT (12000), FLOW_TOKENS (36 tokens on the wallet leaderboard), SKIP_DEX=1, SKIP_CG=1, SKIP_LORE=1, COINGECKO_DEMO_KEY.
+ *      LORE_COUNT (12000), FLOW_TOKENS (36 tokens on the wallet leaderboard),
+ *      FLOW_STOP_S (660: start no wallet call after this many seconds, the next run starts at 15 min),
+ *      SKIP_DEX=1, SKIP_CG=1, SKIP_LORE=1, COINGECKO_DEMO_KEY.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +19,7 @@ import { due, pickSignals, statsOf, updateHistory } from "../lib/signals";
 import type { ActiveSignal, Analysis, CoinRow, DataFile, DexRow, FlowRow, SignalFile } from "../lib/types";
 import { fetchCoinGecko } from "./coingecko";
 import { fetchCoinLore, type Fresh } from "./coinlore";
-import { fetchDex } from "./dex";
+import { fetchDex, gt, keepRecent } from "./dex";
 import { fetchFlow, fetchPoolPrices, type FlowState } from "./flow";
 import { changeOver, fetchKlines, LIMITS } from "./klines";
 
@@ -31,6 +33,7 @@ const KLINE_MIN_VOL = env("KLINE_MIN_VOL", 3_000);
 const MAX_KLINES = env("MAX_KLINES", 5000);
 const LORE_COUNT = env("LORE_COUNT", 12_000);
 const FLOW_TOKENS = env("FLOW_TOKENS", 36);
+const FLOW_STOP_S = env("FLOW_STOP_S", 660);
 const t0 = Date.now();
 const log = (s: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)}s] ${s}`);
 
@@ -136,30 +139,35 @@ async function main() {
   const poolPrice = new Map<string, number>();
   const dexStep = async () => {
     if (process.env.SKIP_DEX) return;
-    const dex = await fetchDex(log);
     const prevDex = read<DexRow>("dex.json");
-    if (shrunk(dex.length, prevDex)) log(`dex: only ${dex.length} pools, keeping previous file`);
-    else write("dex.json", dex.sort((a, b) => (b.v24 ?? 0) - (a.v24 ?? 0)));
-    log(`dex: ${dex.length} pools`);
-    status.dex = { rows: dex.length };
+    const turn = Number(prevDex?.info?.turn ?? 0) + 1;
+    const dex = await fetchDex(turn, log); // read just now: the only rows used for wallets and signal prices
+    const all = keepRecent(dex, (prevDex?.rows ?? []).map((r) => ({ ...r, at: r.at ?? prevDex!.t })), Date.now());
+    if (shrunk(all.length, prevDex)) log(`dex: only ${all.length} pools, keeping previous file`);
+    else write("dex.json", all.sort((a, b) => (b.v24 ?? 0) - (a.v24 ?? 0)), { turn: turn % 2 });
+    log(`dex: ${dex.length} pools read, ${all.length} with the previous run`);
+    status.dex = { rows: all.length, read: dex.length };
 
     // 5b. who is buying and selling the busiest tokens. Never let it break the main data.
     try {
-      const flow = await fetchFlow(dex, readRaw<FlowState>("wallets.json"), FLOW_TOKENS, log);
+      // first the prices for DEX signals whose 24h result is due, so a slow day cannot lose them
+      for (const r of dex) poolPrice.set(r.id, r.p);
+      const gone = due(oldSignals, Date.now()).filter((x) => x.kind === "dex" && !poolPrice.has(x.id));
+      for (const [id, p] of await fetchPoolPrices(gone, log)) poolPrice.set(id, p);
+
+      const flow = await fetchFlow(dex, readRaw<FlowState>("wallets.json"), FLOW_TOKENS, t0 + FLOW_STOP_S * 1000, log);
       flows = flow.rows;
       if (flows.length) {
         write("smart.json", flows, { ...flow.info });
         writeFileSync(join(DIR, "wallets.json"), JSON.stringify(flow.state, (_, v) => (typeof v === "number" ? Number(v.toPrecision(13)) : v)));
       }
       status.flow = { tokens: flows.length, ...flow.info };
-      // prices for DEX signals whose 24h result is due
-      for (const r of dex) poolPrice.set(r.id, r.p);
-      const gone = due(oldSignals, Date.now()).filter((x) => x.kind === "dex" && !poolPrice.has(x.id));
-      for (const [id, p] of await fetchPoolPrices(gone, log)) poolPrice.set(id, p);
     } catch (e) {
       log(`flow failed: ${(e as Error).message}`);
       status.flow = { error: (e as Error).message };
     }
+    status.gecko = { ...gt };
+    log(`geckoterminal: ${gt.calls} calls, ${gt.limited} times 429`);
   };
 
   // All sources hit different servers: run them in parallel.

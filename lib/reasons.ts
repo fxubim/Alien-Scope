@@ -44,8 +44,8 @@ export function reasonText(code: string): string {
       return `Volume 24j = ${v}x likuiditas (ramai)`;
     case "wal+":
     case "wal-": {
-      const [b, j] = v.split("/");
-      return `${b} dompet besar beli, ${j} jual (1 jam)`;
+      const [b, j, min] = v.split("/");
+      return `${b} dompet besar beli, ${j} jual (${min && min !== "60" ? `${min} menit` : "1 jam"})`;
     }
     case "usd+":
       return `${v}% uang dompet besar = beli`;

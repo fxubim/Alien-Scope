@@ -6,11 +6,13 @@ export interface FetchOpts {
   headers?: Record<string, string>;
   /** wait on HTTP 429 before retrying */
   backoff429Ms?: number;
+  /** called on every HTTP 429, also when a retry works later */
+  on429?: () => void;
 }
 
 /** GET JSON with timeout and retry (5xx, 429, network errors). Throws after the last try. */
 export async function getJson<T = unknown>(url: string, o: FetchOpts = {}): Promise<T> {
-  const { timeoutMs = 15_000, retries = 2, headers = {}, backoff429Ms = 20_000 } = o;
+  const { timeoutMs = 15_000, retries = 2, headers = {}, backoff429Ms = 20_000, on429 } = o;
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -20,8 +22,10 @@ export async function getJson<T = unknown>(url: string, o: FetchOpts = {}): Prom
       });
       if (res.ok) return (await res.json()) as T;
       lastErr = new Error(`HTTP ${res.status} ${url}`);
-      if (res.status === 429) await sleep(backoff429Ms * (attempt + 1));
-      else if (res.status >= 500) await sleep(1000 * (attempt + 1));
+      if (res.status === 429) {
+        on429?.();
+        await sleep(backoff429Ms * (attempt + 1));
+      } else if (res.status >= 500) await sleep(1000 * (attempt + 1));
       else break; // 4xx other than 429: no point retrying
     } catch (e) {
       lastErr = e;

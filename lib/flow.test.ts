@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addTrades, BOT_TRADES, countFlow, HOUR, isBot, isSmart, type Ledger, pickPools, pruneLedger, scoreFlow, type Trade } from "./flow";
+import { addTrades, BOT_TRADES, countFlow, HOUR, isBot, isMajor, isSmart, type Ledger, pickPools, pruneLedger, scoreFlow, type Trade } from "./flow";
+import { reasonText } from "./reasons";
 import type { DexRow } from "./types";
 
 const now = 1_800_000_000_000;
@@ -60,4 +61,22 @@ it("scoreFlow is symmetric", () => {
 it("pickPools keeps one pool per token and skips wrapped majors", () => {
   const r = (id: string, s: string, tok: string, v1: number) => ({ id, ch: "eth", s, tok, v1, liq: 50_000, ub1: 50, us1: 50, why: [] }) as unknown as DexRow;
   expect(pickPools([r("1", "WETH", "w", 9e6), r("2", "PEPE", "p", 1e5), r("3", "PEPE", "p", 9e5), r("4", "DOG", "d", 1e4)], 10).map((x) => x.id)).toEqual(["3", "4"]);
+});
+
+it("pickPools reserves places for quieter chains, first in line", () => {
+  const row = (id: string, ch: string, v1: number) => ({ id, ch, tok: id, s: id, why: [], liq: 1e6, v1, ub1: 50, us1: 50 }) as unknown as DexRow;
+  const busy = Array.from({ length: 20 }, (_, i) => row(`s${i}`, "solana", 1e7 - i));
+  const got = pickPools([...busy, row("e1", "eth", 3e4), row("e2", "eth", 2e4), row("e3", "eth", 1e4)], 10, 10).map((x) => x.id);
+  expect(got).toHaveLength(10);
+  expect(got.slice(0, 4).sort()).toEqual(["e1", "e2", "s0", "s1"]);
+});
+it("knows bridged versions of the majors", () => {
+  for (const s of ["BTC.b", "WETH.e", "cirBTC"]) expect(isMajor(s)).toBe(true);
+});
+it("says how many minutes the wallet counts cover", () => {
+  const f = { min: 28, wb: 8, ws: 2, bu: 9000, su: 1000, sb: 0, ss: 0, kb: 0, ks: 0, top: 0.1, ub: 0, us: 0, c1: null, c6: null };
+  const why = scoreFlow(f).why[0];
+  expect(why).toBe("wal+:8/2/28");
+  expect(reasonText(why)).toBe("8 dompet besar beli, 2 jual (28 menit)");
+  expect(reasonText("wal+:8/2/60")).toBe("8 dompet besar beli, 2 jual (1 jam)");
 });
