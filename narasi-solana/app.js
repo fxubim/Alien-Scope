@@ -11,7 +11,7 @@ function el(tag, props = {}, ...kids) {
 }
 const nf = (x, d = 0) => x.toLocaleString("id-ID", { maximumFractionDigits: d });
 const usd = (x) => (x >= 1e6 ? `$${nf(x / 1e6, 1)} jt` : x >= 1e3 ? `$${nf(x / 1e3, x < 1e4 ? 1 : 0)} rb` : `$${nf(x)}`);
-const pct = (x, d = 0) => `${x > 0 ? "+" : ""}${nf(x, d)}%`;
+const pct = (x, d = 0) => Math.abs(x) < 0.5 * 10 ** -d ? "0%" : `${x > 0 ? "+" : ""}${nf(x, d)}%`;
 const ago = (ms) => {
   const s = Math.max(0, ms / 1000);
   return s < 60 ? `${Math.round(s)} detik` : s < 3570 ? `${Math.round(s / 60)} menit` : `${nf(s / 3600, 1)} jam`;
@@ -134,10 +134,11 @@ const baru = () => [
 function riwayat() {
   const lead = el("p", { className: "lead" }, "Setiap narasi yang mencapai status Naik cepat dicatat di sini bersama koin teraktifnya, supaya kamu bisa menilai apakah sinyalnya berguna.");
   if (!S.log.length) return [lead, el("p", { className: "none" }, "Belum ada sinyal. Pencatatan mulai setelah sekitar 25 menit pemantauan.")];
-  const up = S.log.filter((e) => e.last > e.mc0).length;
+  // yang baru muncul belum punya hasil, jadi belum ikut dihitung
+  const done = S.log.filter((e) => e.seen - e.t > 15 * 60_000), up = done.filter((e) => e.last > e.mc0).length;
   return [
     lead,
-    el("p", { className: "tally" }, `${up} dari ${S.log.length} koin terakhir terlihat lebih tinggi daripada saat sinyal muncul.`),
+    el("p", { className: "tally" }, done.length ? `${up} dari ${done.length} koin lebih tinggi daripada saat sinyal muncul. Hanya sinyal yang sudah lewat 15 menit yang dihitung.` : "Hasilnya mulai dihitung 15 menit setelah sinyal muncul."),
     el("ul", { className: "rows" }, ...S.log.map((e) => {
       const p = (e.last / e.mc0 - 1) * 100;
       return el("li", { className: "row" },
