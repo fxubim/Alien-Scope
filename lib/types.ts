@@ -52,10 +52,102 @@ export interface DexRow {
   s1?: number;
   b24?: number;
   s24?: number;
+  ub1?: number; // unique buyers 1h
+  us1?: number; // unique sellers 1h
   sc: number;
   sig: Signal;
   why: string[];
   risk: string[];
+}
+
+/** One token in smart.json: who bought and who sold in the last hour (trades >= info.minUsd). */
+export interface FlowRow {
+  id: string; // network:poolAddress
+  ch: string;
+  pool: string;
+  tok: string;
+  s: string;
+  n: string;
+  p: number;
+  c1?: number | null;
+  c6?: number | null;
+  c24?: number | null;
+  v24?: number | null;
+  liq?: number | null;
+  mc?: number | null;
+  age?: number | null;
+  ub: number; // unique buyers 1h, all sizes
+  us: number; // unique sellers 1h, all sizes
+  min: number; // minutes the sampled trades cover (60 = the full hour)
+  wb: number; // big wallets that were net buyers
+  ws: number; // big wallets that were net sellers
+  bu: number; // USD bought by big wallets
+  su: number; // USD sold by big wallets
+  sb: number; // smart wallets, net buyers
+  ss: number; // smart wallets, net sellers
+  kb: number; // KOL wallets, net buyers
+  ks: number; // KOL wallets, net sellers
+  kol?: string[]; // names of KOLs seen: "+Name" bought, "-Name" sold
+  top: number; // share (0..1) of the biggest buyer in all big buys
+  sc: number;
+  why: string[];
+  risk: string[];
+}
+
+export interface FlowInfo {
+  minUsd: number;
+  smart: number; // wallets that currently qualify as smart
+  tracked: number; // wallets in the ledger
+  since: number; // when the ledger started (ms)
+  kols: number; // wallets in config/kol.json
+}
+
+/** One buy signal, kept in signals.json so its result can be checked 24h later. */
+export interface SignalRow {
+  id: string; // coin id or network:pool
+  kind: "cex" | "dex";
+  s: string;
+  n: string;
+  ch?: string;
+  pool?: string;
+  q?: string;
+  ex?: string;
+  t: number; // first given at (ms)
+  p0: number; // price then
+  b0?: number; // BTC price then
+  sc: number;
+  why: string[];
+  p1?: number; // price ~24h later
+  b1?: number; // BTC price ~24h later
+  t1?: number; // when the result was taken
+  miss?: boolean; // price could not be found any more
+}
+
+/** Current market numbers next to an active signal. */
+export interface ActiveSignal extends SignalRow {
+  p: number;
+  c1?: number | null;
+  c24?: number | null;
+  v?: number | null;
+  mc?: number | null;
+  liq?: number | null;
+  flow?: Pick<FlowRow, "wb" | "ws" | "sb" | "ss" | "kb" | "ks">;
+}
+
+export interface SignalStats {
+  n: number; // finished signals
+  up: number; // how many were higher after 24h
+  med: number | null; // median % change
+  beat: number; // how many did better than BTC
+  miss: number;
+}
+
+export interface SignalFile {
+  v: 1;
+  t: number;
+  active: ActiveSignal[];
+  history: SignalRow[];
+  stats: Record<"cex" | "dex", SignalStats>;
 }
 
 export interface DataFile<T> {

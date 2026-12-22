@@ -42,6 +42,30 @@ export function reasonText(code: string): string {
       return "Harga turun 1 jam & 6 jam";
     case "turn":
       return `Volume 24j = ${v}x likuiditas (ramai)`;
+    case "wal+":
+    case "wal-": {
+      const [b, j] = v.split("/");
+      return `${b} dompet besar beli, ${j} jual (1 jam)`;
+    }
+    case "usd+":
+      return `${v}% uang dompet besar = beli`;
+    case "usd-":
+      return `${v}% uang dompet besar = jual`;
+    case "smart+":
+    case "smart-": {
+      const [b, j] = v.split("/");
+      return `Smart wallet: ${b} beli, ${j} jual`;
+    }
+    case "kol+":
+    case "kol-": {
+      const [b, j] = v.split("/");
+      return `KOL: ${b} beli, ${j} jual`;
+    }
+    case "uniq+":
+    case "uniq-": {
+      const [b, j] = v.split("/");
+      return `${b} pembeli unik, ${j} penjual unik (1 jam)`;
+    }
     case "stable":
       return "Stablecoin (harga dipatok ~$1), tidak ada sinyal";
     case "data":

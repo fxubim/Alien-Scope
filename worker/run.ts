@@ -1,21 +1,24 @@
 /**
  * Analysis robot. Runs every ~15 min (GitHub Actions) or by hand: `npm run worker`.
- * Writes data/coins.json, data/dex.json, data/cg.json, data/status.json.
+ * Writes data/coins.json, data/dex.json, data/cg.json, data/smart.json (who buys/sells),
+ * data/wallets.json (wallet ledger between runs), data/signals.json, data/status.json.
  *
  * Env: DATA_DIR (default "data"), CG_PAGES (40 = 10,000 coins), CG_PER_RUN (10 pages per run),
  *      CG_STALE_H (12: sparkline signals older than this are dropped), MIN_VOL (10000 USD for a
  *      sparkline signal), KLINE_MIN_VOL (3000 USD for 1h-candle analysis), MAX_KLINES (5000),
- *      LORE_COUNT (12000), SKIP_DEX=1, SKIP_CG=1, SKIP_LORE=1, COINGECKO_DEMO_KEY.
+ *      LORE_COUNT (12000), FLOW_TOKENS (36 tokens on the wallet leaderboard), SKIP_DEX=1, SKIP_CG=1, SKIP_LORE=1, COINGECKO_DEMO_KEY.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pool } from "../lib/http";
 import { scoreCandles } from "../lib/score";
 import { fetchAllTickers, type Ticker } from "../lib/tickers";
-import type { Analysis, CoinRow, DataFile, DexRow } from "../lib/types";
+import { due, pickSignals, statsOf, updateHistory } from "../lib/signals";
+import type { ActiveSignal, Analysis, CoinRow, DataFile, DexRow, FlowRow, SignalFile } from "../lib/types";
 import { fetchCoinGecko } from "./coingecko";
 import { fetchCoinLore, type Fresh } from "./coinlore";
 import { fetchDex } from "./dex";
+import { fetchFlow, fetchPoolPrices, type FlowState } from "./flow";
 import { changeOver, fetchKlines, LIMITS } from "./klines";
 
 const env = (k: string, d: number) => (process.env[k] ? Number(process.env[k]) : d);
@@ -27,10 +30,11 @@ const MIN_VOL = env("MIN_VOL", 10_000);
 const KLINE_MIN_VOL = env("KLINE_MIN_VOL", 3_000);
 const MAX_KLINES = env("MAX_KLINES", 5000);
 const LORE_COUNT = env("LORE_COUNT", 12_000);
+const FLOW_TOKENS = env("FLOW_TOKENS", 36);
 const t0 = Date.now();
 const log = (s: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)}s] ${s}`);
 
-function read<T>(name: string): DataFile<T> | null {
+function readRaw<F>(name: string): F | null {
   const f = join(DIR, name);
   if (!existsSync(f)) return null;
   try {
@@ -39,6 +43,7 @@ function read<T>(name: string): DataFile<T> | null {
     return null;
   }
 }
+const read = <T>(name: string) => readRaw<DataFile<T>>(name);
 /** Drop null fields to keep files small (the UI treats missing as null), but always keep `sig`. */
 const slim = (k: string, v: unknown) => (v === null && k !== "sig" ? undefined : v);
 function write<T>(name: string, rows: T[], info?: Record<string, unknown>, compact = true) {
@@ -126,6 +131,9 @@ async function main() {
     );
 
   // 5. DEX pools on many chains (different host, so it runs at the same time)
+  let flows: FlowRow[] = [];
+  const oldSignals = readRaw<SignalFile>("signals.json")?.history ?? [];
+  const poolPrice = new Map<string, number>();
   const dexStep = async () => {
     if (process.env.SKIP_DEX) return;
     const dex = await fetchDex(log);
@@ -134,6 +142,24 @@ async function main() {
     else write("dex.json", dex.sort((a, b) => (b.v24 ?? 0) - (a.v24 ?? 0)));
     log(`dex: ${dex.length} pools`);
     status.dex = { rows: dex.length };
+
+    // 5b. who is buying and selling the busiest tokens. Never let it break the main data.
+    try {
+      const flow = await fetchFlow(dex, readRaw<FlowState>("wallets.json"), FLOW_TOKENS, log);
+      flows = flow.rows;
+      if (flows.length) {
+        write("smart.json", flows, { ...flow.info });
+        writeFileSync(join(DIR, "wallets.json"), JSON.stringify(flow.state, (_, v) => (typeof v === "number" ? Number(v.toPrecision(13)) : v)));
+      }
+      status.flow = { tokens: flows.length, ...flow.info };
+      // prices for DEX signals whose 24h result is due
+      for (const r of dex) poolPrice.set(r.id, r.p);
+      const gone = due(oldSignals, Date.now()).filter((x) => x.kind === "dex" && !poolPrice.has(x.id));
+      for (const [id, p] of await fetchPoolPrices(gone, log)) poolPrice.set(id, p);
+    } catch (e) {
+      log(`flow failed: ${(e as Error).message}`);
+      status.flow = { error: (e as Error).message };
+    }
   };
 
   // All sources hit different servers: run them in parallel.
@@ -227,6 +253,32 @@ async function main() {
   else write("coins.json", rows, { exchanges: ok, ...counts });
   log(`coins: ${rows.length} rows (${counts.k} from 1h candles, ${counts.s} from 7d sparkline, ${freshened} freshened by CoinLore)`);
   status.coins = { rows: rows.length, ...counts };
+
+  // 7. buy signals, and the result of the ones given 24h ago
+  const coinById = new Map(rows.map((r) => [r.id, r]));
+  const flowById = new Map(flows.map((r) => [r.id, r]));
+  const coinPrice = (id: string) => {
+    const r = coinById.get(id);
+    return (r?.q && tickers[r.q]?.p) || r?.p;
+  };
+  const picks = pickSignals(rows, flows);
+  const history = updateHistory(oldSignals, picks, (x) => (x.kind === "cex" ? coinPrice(x.id) : poolPrice.get(x.id)), tickers.BTC?.p, now);
+  const picked = new Set(picks.map((x) => x.id));
+  // newest log entry of every coin that qualifies right now, with current numbers
+  const active = [...new Map(history.filter((x) => picked.has(x.id) && !x.t1).map((x) => [x.id, x])).values()].map((x): ActiveSignal => {
+    if (x.kind === "cex") {
+      const r = coinById.get(x.id)!;
+      return { ...x, sc: r.sc, why: r.why, p: coinPrice(x.id)!, c1: r.c1, c24: r.c24, v: r.v, mc: r.mc };
+    }
+    const r = flowById.get(x.id)!;
+    const { wb, ws, sb, ss, kb, ks } = r;
+    return { ...x, sc: r.sc, why: r.why, p: r.p, c1: r.c1, c24: r.c24, v: r.v24, mc: r.mc, liq: r.liq, flow: { wb, ws, sb, ss, kb, ks } };
+  });
+  active.sort((a, b) => b.sc - a.sc);
+  const signalFile: SignalFile = { v: 1, t: Date.now(), active, history, stats: { cex: statsOf(history, "cex"), dex: statsOf(history, "dex") } };
+  writeFileSync(join(DIR, "signals.json"), JSON.stringify(signalFile));
+  log(`signals: ${active.length} active, ${history.length} logged`);
+  status.signals = { active: active.length, logged: history.length, stats: signalFile.stats };
 
   status.finished = new Date().toISOString();
   status.seconds = Math.round((Date.now() - t0) / 1000);

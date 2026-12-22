@@ -5,6 +5,9 @@ import type { DexRow } from "../lib/types";
 /** GeckoTerminal network ids. */
 export const NETWORKS = ["solana", "eth", "bsc", "base", "arbitrum", "polygon_pos", "avax", "optimism", "ton", "sui-network", "tron"];
 
+/** Pause between GeckoTerminal calls (~10/min on the public API). */
+export const GT_GAP_MS = 6_200;
+
 const num = (x: unknown) => {
   const v = Number(x);
   return x == null || !Number.isFinite(v) ? null : v;
@@ -36,7 +39,7 @@ function toRow(network: string, pool: any, now: number): DexRow | null {
     id: `${network}:${a.address}`,
     ch: network,
     pool: a.address,
-    tok: tokId?.slice(tokId.indexOf("_") + 1),
+    tok: tokId?.startsWith(`${network}_`) ? tokId.slice(network.length + 1) : tokId, // "polygon_pos_0x.." has two "_"
     s: sym.slice(0, 20),
     n: String(a.name).slice(0, 60),
     p: Number(p.toPrecision(6)),
@@ -53,6 +56,8 @@ function toRow(network: string, pool: any, now: number): DexRow | null {
     s1: d.s1,
     b24: tx.h24?.buys ?? 0,
     s24: tx.h24?.sells ?? 0,
+    ub1: tx.h1?.buyers ?? 0,
+    us1: tx.h1?.sellers ?? 0,
     sc: s.score,
     sig: s.sig,
     why: s.why,
@@ -60,7 +65,10 @@ function toRow(network: string, pool: any, now: number): DexRow | null {
   };
 }
 
-/** Trending (2 pages) + new pools (1 page) per network. 33 calls, paced under the ~10/min public limit to avoid 429 waits. */
+/** Chains where "hot in the last hour" is fetched too, so the leaderboard sees fresh trends. */
+const HOT_1H = ["solana", "eth", "bsc", "base"];
+
+/** Trending (2 pages) + new pools (1 page) per network, plus 1h trending on 4 chains. 37 calls, paced under the ~10/min public limit to avoid 429 waits. */
 export async function fetchDex(log: (s: string) => void): Promise<DexRow[]> {
   const byId = new Map<string, DexRow>();
   const now = Date.now();
@@ -68,6 +76,7 @@ export async function fetchDex(log: (s: string) => void): Promise<DexRow[]> {
   for (const n of NETWORKS) {
     for (const page of [1, 2]) urls.push([n, `https://api.geckoterminal.com/api/v2/networks/${n}/trending_pools?page=${page}`]);
     urls.push([n, `https://api.geckoterminal.com/api/v2/networks/${n}/new_pools?page=1`]);
+    if (HOT_1H.includes(n)) urls.push([n, `https://api.geckoterminal.com/api/v2/networks/${n}/trending_pools?page=1&duration=1h`]);
   }
   let i = 0;
   for (const [n, url] of urls) {
@@ -81,7 +90,7 @@ export async function fetchDex(log: (s: string) => void): Promise<DexRow[]> {
       log(`dex ${url} failed: ${(e as Error).message}`);
     }
     if (++i % 6 === 0) log(`dex ${i}/${urls.length} calls, ${byId.size} pools`);
-    await sleep(6_200);
+    await sleep(GT_GAP_MS);
   }
   return [...byId.values()];
 }

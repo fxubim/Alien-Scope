@@ -15,6 +15,10 @@ const FAQ: [string, string][] = [
     "Lebih dari 13.000 koin dari CoinGecko dan CoinLore, dengan harga dan candle dari Binance, OKX, Bitget, KuCoin, Gate dan MEXC, ditambah ratusan token DEX yang sedang ramai di Solana, Ethereum, BSC, Base, Arbitrum, Polygon, Avalanche, Optimism, TON, Sui dan Tron.",
   ],
   [
+    "Apa itu smart wallet di Alien Scope?",
+    "Dompet yang terbukti untung dari transaksi DEX yang dilihat robot sendiri selama 14 hari terakhir. Halaman Leaderboard wallet menghitung berapa smart wallet, dompet besar, dan KOL yang beli atau jual tiap token dalam 1 jam terakhir.",
+  ],
+  [
     "Apakah sinyal ini saran investasi?",
     "Bukan. Sinyal dihitung otomatis dari rumus indikator teknikal dan bisa salah, terutama untuk koin kecil dan token baru. Gunakan sebagai bahan riset, bukan perintah beli atau jual.",
   ],

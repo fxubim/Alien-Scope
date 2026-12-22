@@ -33,6 +33,15 @@ export async function loadDataText(name: string): Promise<string | null> {
   }
 }
 
+export async function loadJson<T>(name: string): Promise<T | null> {
+  const s = await loadDataText(name);
+  try {
+    return s ? (JSON.parse(s) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function jsonResponse(body: string | null, maxAge: number) {
   if (body === null)
     return new Response(JSON.stringify({ error: "data not ready", detail: lastError }), {

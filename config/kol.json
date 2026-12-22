@@ -1,0 +1,4 @@
+{
+  "_cara": "Isi daftar dompet KOL yang mau dilacak. chain = solana, eth, bsc, base, dst. Contoh: { \"name\": \"Nama KOL\", \"chain\": \"solana\", \"address\": \"alamat dompet\" }",
+  "wallets": []
+}

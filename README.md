@@ -9,6 +9,10 @@ Screener crypto 24/7: ~10.000 koin (CoinGecko + Binance/OKX/Gate/MEXC) dan token
 - `app/` = website Next.js (di Vercel). Membaca hasil robot + harga live 4 exchange tiap 30 detik.
 - `lib/score.ts` = rumus sinyal (lihat `.10x/specs/` untuk detail).
 
+- `lib/flow.ts` = hitung dompet beli/jual dan syarat smart wallet; `lib/signals.ts` = saringan sinyal koin
+  dan catatan hasil 24 jam. Robot menyimpannya di `smart.json`, `wallets.json`, `signals.json`.
+- `config/kol.json` = daftar dompet KOL. Isi `name`, `chain`, `address`, lalu push.
+
 ## Jalankan di PC
 ```
 npm install

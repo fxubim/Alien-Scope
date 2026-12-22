@@ -284,6 +284,7 @@ export default function Screener() {
         <input
           type="search"
           aria-label="Cari koin atau token"
+          value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={tab === "cex" ? "Cari koin (BTC, solana…)" : "Cari token / alamat kontrak"}
           className="w-full rounded-lg border border-line-strong bg-surface py-2 pr-3 pl-9 text-ink outline-none transition-colors placeholder:text-muted focus:border-brand sm:w-72"
