@@ -204,38 +204,29 @@ export default function Screener() {
 
   return (
     <div className="mx-auto max-w-[1500px] px-3 py-4 sm:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/icon.svg" alt="" width={44} height={44} className="h-11 w-11 drop-shadow-[0_0_18px_rgb(163_230_53/0.35)]" />
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-              Alien Scope <span className="bg-gradient-to-r from-brand to-up bg-clip-text text-transparent">Crypto Screener</span>
-            </h1>
-            <p className="text-sm text-muted">
-              {coins ? coins.rows.length.toLocaleString("id-ID") : "…"} koin + {dex ? dex.rows.length.toLocaleString("id-ID") : "…"} token DEX · sinyal Buy/Sell otomatis dari
-              indikator teknikal
-            </p>
-          </div>
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div>
+          <h1 className="text-[1.65rem] leading-tight font-semibold text-ink sm:text-3xl">Screener crypto live</h1>
+          <p className="mt-1 text-sm text-muted">
+            {coins ? coins.rows.length.toLocaleString("id-ID") : "…"} koin dan {dex ? dex.rows.length.toLocaleString("id-ID") : "…"} token DEX, masing-masing dengan sinyal Buy/Sell dari
+            indikator teknikal.
+          </p>
         </div>
-        <div className="flex flex-wrap gap-2 text-xs">
-          <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-up opacity-60" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-up" />
-            </span>
-            Harga live <b className="font-medium text-ink">{ago(live?.t, now)}</b>
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="h-2 w-2 rounded-full bg-up" />
+            Harga live <b className="font-medium text-ink-2">{ago(live?.t, now)}</b>
           </span>
-          <span className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 ${stale ? "border-warn/40 bg-warn/10 text-warn" : "border-line bg-surface"}`}>
-            Analisa <b className="font-medium text-ink">{ago(dataT, now)}</b> · tiap ±15 menit
+          <span className={stale ? "text-warn" : ""}>
+            Analisa <b className={`font-medium ${stale ? "text-warn" : "text-ink-2"}`}>{ago(dataT, now)}</b>
+            {stale ? ", robot tertunda" : ", tiap ±15 menit"}
           </span>
-        </div>
+        </p>
       </header>
 
       <MarketPulse rows={cexRows} onPick={(sym) => { setTab("cex"); setQ(sym); }} />
 
       {err && <div className="mt-3 rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm text-warn">Data belum siap. Robot analisa belum pernah jalan atau sedang gangguan.</div>}
-      {stale && <div className="mt-3 rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm text-warn">Analisa terakhir {ago(dataT, now)}. Robot sedang tertunda; harga tetap live.</div>}
 
       <div role="tablist" className="mt-6 flex gap-1 border-b border-line">
         {(
@@ -265,7 +256,7 @@ export default function Screener() {
             key={sigKey(s)}
             onClick={() => toggleSig(s)}
             aria-pressed={sigs.has(sigKey(s))}
-            className={`rounded-xl border px-3 py-2 text-left text-xs transition-colors ${sigs.has(sigKey(s)) ? "border-brand bg-surface-2 shadow-[0_0_0_3px_rgb(163_230_53/0.12)]" : "border-line bg-surface hover:border-line-strong"}`}
+            className={`rounded-xl border px-3 py-2 text-left text-xs transition-colors ${sigs.has(sigKey(s)) ? "border-brand bg-surface-2" : "border-line bg-surface hover:border-line-strong"}`}
           >
             <SignalBadge s={s} />
             <span className="ml-2 tabular-nums text-ink-2">{(counts[sigKey(s)] ?? 0).toLocaleString("id-ID")}</span>
@@ -337,7 +328,7 @@ export default function Screener() {
         <span className="ml-auto text-xs text-muted">{view.length.toLocaleString("id-ID")} hasil · klik baris untuk lihat alasan</span>
       </div>
 
-      <div className="mt-3 max-h-[78vh] overflow-auto rounded-2xl border border-line bg-surface/40 shadow-2xl shadow-black/40">
+      <div className="mt-3 max-h-[78vh] overflow-auto rounded-xl border border-line bg-surface/40">
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 bg-surface/95 text-xs text-muted backdrop-blur">
             {tab === "cex" ? (
@@ -436,7 +427,7 @@ function MarketPulse({ rows, onPick }: { rows: (CoinRow & { live: boolean })[]; 
       else if (r.sig < 0) sell++;
       else flat++;
     }
-    const liquid = rows.filter((r) => (r.v ?? 0) >= 1_000_000 && r.c24 != null && r.why[0] !== "stable");
+    const liquid = rows.filter((r) => (r.v ?? 0) >= 1_000_000 && r.c24 != null && Math.abs(r.c24) <= 500 && r.why[0] !== "stable");
     const by = [...liquid].sort((a, b) => (b.c24 ?? 0) - (a.c24 ?? 0));
     const pick = (s: string) => rows.find((r) => r.s === s && r.q);
     return { buy, sell, flat, total: buy + sell + flat, up: by.slice(0, 4), down: by.slice(-4).reverse(), btc: pick("BTC"), eth: pick("ETH") };
@@ -452,8 +443,8 @@ function MarketPulse({ rows, onPick }: { rows: (CoinRow & { live: boolean })[]; 
   const pct = (n: number) => (m.total ? (n / m.total) * 100 : 0);
   const mood = m.buy > m.sell * 1.3 ? ["Cenderung naik", "text-up"] : m.sell > m.buy * 1.3 ? ["Cenderung turun", "text-down"] : ["Seimbang", "text-ink"];
   const Card = ({ title, children, wide }: { title: string; children: React.ReactNode; wide?: boolean }) => (
-    <div className={`${wide ? "col-span-2 lg:col-span-1" : ""} min-w-0 rounded-2xl border border-line bg-surface/80 p-3 backdrop-blur sm:p-4`}>
-      <div className="text-[11px] font-medium tracking-wider text-muted uppercase">{title}</div>
+    <div className={`${wide ? "col-span-2 lg:col-span-1" : ""} min-w-0 rounded-2xl border border-line bg-surface p-3 sm:p-4`}>
+      <h2 className="text-sm font-medium text-muted">{title}</h2>
       {children}
     </div>
   );
@@ -498,10 +489,10 @@ function MarketPulse({ rows, onPick }: { rows: (CoinRow & { live: boolean })[]; 
           ) : null,
         )}
       </Card>
-      <Card title="Naik terbanyak 24j">
+      <Card title="Naik terbanyak 24 jam">
         <div className="mt-1.5 space-y-0.5">{m.up.map((r) => <Mover key={r.id} r={r} />)}</div>
       </Card>
-      <Card title="Turun terbanyak 24j">
+      <Card title="Turun terbanyak 24 jam">
         <div className="mt-1.5 space-y-0.5">{m.down.map((r) => <Mover key={r.id} r={r} />)}</div>
       </Card>
     </div>

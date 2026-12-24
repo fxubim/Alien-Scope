@@ -23,7 +23,7 @@ export default async function Page() {
   const info = f?.info as unknown as FlowInfo | undefined;
   return (
     <main className="mx-auto max-w-[1500px] px-3 py-6 sm:px-6">
-      <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">Siapa beli, siapa jual</h1>
+      <h1 className="text-[1.65rem] leading-tight font-semibold text-ink sm:text-3xl">Siapa beli, siapa jual</h1>
       <p className="mt-2 max-w-[70ch] text-sm leading-relaxed">
         Token DEX paling ramai dalam 1 jam terakhir, dihitung per dompet. Dompet besar adalah dompet dengan transaksi minimal ${info?.minUsd ?? 300}.
       </p>
