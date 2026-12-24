@@ -196,7 +196,7 @@ function chart(curve) {
   return s;
 }
 function rapor(r) {
-  const val = (v) => (v.n ? pct(v.median * 100) : "–"), num = (v) => el("td", {}, val(v), el("small", {}, `${nf(v.n)} koin`));
+  const val = (v) => (v.n ? pct(v.median * 100) : "–"), num = (v) => el("td", {}, v.n < 5 ? "–" : val(v), el("small", {}, `${nf(v.n)} koin`));
   const head = (...t) => el("tr", {}, ...t.map((s) => el("th", { scope: "col" }, s)));
   const row = (name, cls, k) => el("tr", {}, el("th", { scope: "row" }, el("i", { className: `key ${cls}`, "aria-hidden": "true" }), name), ...r.curve.map((p) => num(p[k])));
   const c = chart(r.curve), ready = r.traits.filter((t) => t.yes.n >= 5 && t.no.n >= 5).sort((a, b) => b.yes.median - b.no.median - (a.yes.median - a.no.median));
@@ -206,7 +206,7 @@ function rapor(r) {
       ? `${nf(r.picks.up)} dari ${nf(r.picks.n)} koin lebih tinggi sejam setelah masuk daftar. Perubahan tengahnya ${val(r.picks)}${r.control.n >= 5 ? `, sedangkan koin yang diambil acak ${val(r.control)}` : ""}.${r.peak != null && r.picks.n >= 5 ? ` Separuhnya mencapai puncak sebelum menit ke-${Math.max(1, Math.round(r.peak))}.` : ""}`
       : "Rapor mulai terisi sejam setelah koin pertama masuk, selama halaman tetap terbuka."),
     c ?? el("p", { className: "why" }, "Grafiknya muncul setelah minimal lima koin terbaca di dua titik waktu."),
-    el("table", { className: "curve" }, el("caption", {}, "Perubahan tengah sejak masuk daftar"), el("thead", {}, head("Menit ke-", ...r.curve.map((p) => p.k))), el("tbody", {}, row("Pantauan", "pick", "a"), row("Acak", "rand", "b"))),
+    el("table", { className: "curve" }, el("caption", {}, "Perubahan tengah sejak masuk daftar, diisi mulai lima koin"), el("thead", {}, head("Menit ke-", ...r.curve.map((p) => p.k))), el("tbody", {}, row("Pantauan", "pick", "a"), row("Acak", "rand", "b"))),
     el("h3", {}, "Ciri yang membedakan hasil"),
     ready.length
       ? el("table", {}, el("caption", {}, "Perubahan tengah sejam, koin dengan ciri itu dibanding tanpa"), el("thead", {}, head("Ciri saat masuk", "Ya", "Tidak")),

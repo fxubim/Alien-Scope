@@ -202,7 +202,7 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i], b = list[j];
         const dx = b.x - a.x || 0.1, dy = (b.y - a.y) * 0.8;
-        const d = Math.hypot(dx, dy), min = a.r + b.r + (small ? 46 : 40);
+        const d = Math.hypot(dx, dy), min = a.r + b.r + (small ? 46 : 52);
         if (d < min) {
           const f = ((min - d) / d) * dt * 5;
           a.vx -= dx * f;
@@ -560,7 +560,7 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
       g.globalAlpha = n.a * (focus && !isOn(n) ? 0.45 : 1);
       const px = clamp(9.5 + n.r * 0.13, 13, 20);
       font(px);
-      const lines = wrap(n.d.label, Math.max(small ? 104 : 170, n.r * 2.2));
+      const lines = wrap(n.d.label, Math.max(small ? 104 : 124, n.r * 2.2));
       const y0 = Math.min(n.y + n.r + px * 1.05, H - 52 - (lines.length - 1) * px);
       const half = Math.max(...lines.map((s) => g.measureText(s).width)) / 2 + 6;
       const x = clamp(n.x, half, W - half); // jangan terpotong tepi layar
