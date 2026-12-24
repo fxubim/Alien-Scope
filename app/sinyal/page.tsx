@@ -77,7 +77,7 @@ export default async function Page() {
   const few = f && f.stats.cex.n + f.stats.dex.n < 100;
   return (
     <main className="mx-auto max-w-[1100px] px-3 py-6 sm:px-6">
-      <h1 className="text-[1.65rem] leading-tight font-semibold text-ink sm:text-3xl">Koin yang lolos saringan beli</h1>
+      <h1 className="text-xl leading-tight font-semibold text-ink sm:text-2xl">Koin yang lolos saringan beli</h1>
       <p className="mt-2 max-w-[70ch] text-sm leading-relaxed">
         Robot menyaring semua koin tiap ±15 menit dan hanya menampilkan yang lolos semua syarat. Setiap sinyal dicatat, lalu harganya dicek lagi 24 jam kemudian. Hasilnya ada di bawah, termasuk yang rugi.
       </p>

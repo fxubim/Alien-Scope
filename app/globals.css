@@ -14,8 +14,8 @@
   --color-ink-2: #c4c4cc; /* secondary text */
   --color-muted: #8a8a96; /* hints */
   --color-brand: #b4dc6e; /* Alien Scope green, softened from neon lime */
-  --color-up: #34d399; /* price up / buy */
-  --color-down: #fb7185; /* price down / sell */
+  --color-up: #16c784; /* price up / buy (exchange green) */
+  --color-down: #ea3943; /* price down / sell (exchange red) */
   --color-warn: #fbbf24;
 }
 
@@ -30,6 +30,11 @@ body {
 }
 ::selection {
   background: rgb(180 220 110 / 0.3);
+}
+/* every figure (prices, %, volumes) in the mono face so columns line up like a terminal */
+.tabular-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 :focus-visible {
   outline: 2px solid var(--color-brand);

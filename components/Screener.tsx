@@ -29,20 +29,20 @@ async function getJson<T>(url: string): Promise<T | null> {
 }
 
 function SignalBadge({ s, stable }: { s: Signal; stable?: boolean }) {
-  if (stable) return <span className="inline-block whitespace-nowrap rounded px-2 py-0.5 text-xs font-semibold text-sky-300 ring-1 ring-sky-700">Stablecoin</span>;
+  if (stable) return <span className="inline-block min-w-[5.5rem] whitespace-nowrap rounded-sm px-2 py-0.5 text-center text-[11px] font-semibold text-sky-300 ring-1 ring-sky-700">Stablecoin</span>;
   const cls =
     s === 2
-      ? "bg-emerald-500 text-black"
+      ? "bg-up text-black"
       : s === 1
-        ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
+        ? "bg-up/15 text-up ring-1 ring-up/40"
         : s === 0
           ? "bg-line-strong/70 text-ink-2"
           : s === -1
-            ? "bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40"
+            ? "bg-down/15 text-down ring-1 ring-down/40"
             : s === -2
-              ? "bg-rose-500 text-black"
+              ? "bg-down text-white"
               : "bg-transparent text-muted ring-1 ring-line-strong";
-  return <span className={`inline-block whitespace-nowrap rounded px-2 py-0.5 text-xs font-semibold ${cls}`}>{SIGNAL_LABEL[sigKey(s)]}</span>;
+  return <span className={`inline-block min-w-[5.5rem] whitespace-nowrap rounded-sm px-2 py-0.5 text-center text-[11px] font-semibold ${cls}`}>{SIGNAL_LABEL[sigKey(s)]}</span>;
 }
 
 function Pct({ x }: { x: number | null | undefined }) {
@@ -96,6 +96,19 @@ export default function Screener() {
   const [open, setOpen] = useState<string | null>(null);
 
   const metaT = useRef<number | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // "/" jumps to search, like most trading terminals
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(t.tagName)) {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const loadData = useCallback(async () => {
     const [c, d] = await Promise.all([getJson<DataFile<CoinRow>>("/api/coins"), getJson<DataFile<DexRow>>("/api/dex")]);
     // the robot drops null fields to keep files small; restore `sig: null` for "Data kurang"
@@ -204,22 +217,20 @@ export default function Screener() {
 
   return (
     <div className="mx-auto max-w-[1500px] px-3 py-4 sm:px-6">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-        <div>
-          <h1 className="text-[1.65rem] leading-tight font-semibold text-ink sm:text-3xl">Screener crypto live</h1>
-          <p className="mt-1 text-sm text-muted">
-            {coins ? coins.rows.length.toLocaleString("id-ID") : "…"} koin dan {dex ? dex.rows.length.toLocaleString("id-ID") : "…"} token DEX, masing-masing dengan sinyal Buy/Sell dari
-            indikator teknikal.
-          </p>
-        </div>
-        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <h1 className="text-lg font-semibold text-ink sm:text-xl">
+          Screener crypto <span className="ml-1 text-sm font-normal text-muted">
+            {coins ? coins.rows.length.toLocaleString("id-ID") : "…"} koin · {dex ? dex.rows.length.toLocaleString("id-ID") : "…"} token DEX · sinyal teknikal otomatis
+          </span>
+        </h1>
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted">
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="h-2 w-2 rounded-full bg-up" />
-            Harga live <b className="font-medium text-ink-2">{ago(live?.t, now)}</b>
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-up" />
+            LIVE <b className="font-medium text-ink-2">{ago(live?.t, now)}</b>
           </span>
           <span className={stale ? "text-warn" : ""}>
             Analisa <b className={`font-medium ${stale ? "text-warn" : "text-ink-2"}`}>{ago(dataT, now)}</b>
-            {stale ? ", robot tertunda" : ", tiap ±15 menit"}
+            {stale ? " · robot tertunda" : " · tiap ±15 mnt"}
           </span>
         </p>
       </header>
@@ -228,7 +239,7 @@ export default function Screener() {
 
       {err && <div className="mt-3 rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm text-warn">Data belum siap. Robot analisa belum pernah jalan atau sedang gangguan.</div>}
 
-      <div role="tablist" className="mt-6 flex gap-1 border-b border-line">
+      <div role="tablist" className="mt-4 flex gap-1 border-b border-line">
         {(
           [
             ["cex", `Koin (${coins?.rows.length ?? 0})`],
@@ -256,10 +267,10 @@ export default function Screener() {
             key={sigKey(s)}
             onClick={() => toggleSig(s)}
             aria-pressed={sigs.has(sigKey(s))}
-            className={`rounded-xl border px-3 py-2 text-left text-xs transition-colors ${sigs.has(sigKey(s)) ? "border-brand bg-surface-2" : "border-line bg-surface hover:border-line-strong"}`}
+            className={`rounded-md border px-2 py-1 text-left text-xs transition-colors ${sigs.has(sigKey(s)) ? "border-brand bg-surface-2" : "border-line bg-surface hover:border-line-strong"}`}
           >
             <SignalBadge s={s} />
-            <span className="ml-2 tabular-nums text-ink-2">{(counts[sigKey(s)] ?? 0).toLocaleString("id-ID")}</span>
+            <span className="ml-1.5 font-mono tabular-nums text-ink-2">{(counts[sigKey(s)] ?? 0).toLocaleString("id-ID")}</span>
           </button>
         ))}
         {sigs.size > 0 && (
@@ -277,13 +288,14 @@ export default function Screener() {
           aria-label="Cari koin atau token"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder={tab === "cex" ? "Cari koin (BTC, solana…)" : "Cari token / alamat kontrak"}
-          className="w-full rounded-lg border border-line-strong bg-surface py-2 pr-3 pl-9 text-ink outline-none transition-colors placeholder:text-muted focus:border-brand sm:w-72"
+          ref={searchRef}
+          placeholder={tab === "cex" ? "Cari koin (BTC, solana…)   /" : "Cari token / alamat kontrak   /"}
+          className="w-full rounded-md border border-line-strong bg-surface py-1.5 pr-3 pl-9 text-ink outline-none transition-colors placeholder:text-muted focus:border-brand sm:w-72"
         />
         </div>
         <label className="text-muted">
           Volume min{" "}
-          <select value={minVol} onChange={(e) => setMinVol(Number(e.target.value))} className="rounded-lg border border-line-strong bg-surface px-2 py-2 text-ink outline-none focus:border-brand">
+          <select value={minVol} onChange={(e) => setMinVol(Number(e.target.value))} className="rounded-md border border-line-strong bg-surface px-2 py-1.5 text-ink outline-none focus:border-brand">
             {VOL_OPTS.map((v) => (
               <option key={v} value={v}>
                 {v ? fmtUsd(v) : "semua"}
@@ -294,7 +306,7 @@ export default function Screener() {
         {tab === "cex" ? (
           <label className="text-muted">
             Market cap min{" "}
-            <select value={minMc} onChange={(e) => setMinMc(Number(e.target.value))} className="rounded-lg border border-line-strong bg-surface px-2 py-2 text-ink outline-none focus:border-brand">
+            <select value={minMc} onChange={(e) => setMinMc(Number(e.target.value))} className="rounded-md border border-line-strong bg-surface px-2 py-1.5 text-ink outline-none focus:border-brand">
               {MC_OPTS.map((v) => (
                 <option key={v} value={v}>
                   {v ? fmtUsd(v) : "semua"}
@@ -311,7 +323,7 @@ export default function Screener() {
           <>
             <label className="text-muted">
               Chain{" "}
-              <select value={chain} onChange={(e) => setChain(e.target.value)} className="rounded-lg border border-line-strong bg-surface px-2 py-2 text-ink outline-none focus:border-brand">
+              <select value={chain} onChange={(e) => setChain(e.target.value)} className="rounded-md border border-line-strong bg-surface px-2 py-1.5 text-ink outline-none focus:border-brand">
                 <option value="all">Semua</option>
                 {chains.map((c) => (
                   <option key={c} value={c}>
@@ -328,9 +340,9 @@ export default function Screener() {
         <span className="ml-auto text-xs text-muted">{view.length.toLocaleString("id-ID")} hasil · klik baris untuk lihat alasan</span>
       </div>
 
-      <div className="mt-3 max-h-[78vh] overflow-auto rounded-xl border border-line bg-surface/40">
-        <table className="w-full text-sm">
-          <thead className="sticky top-0 z-10 bg-surface/95 text-xs text-muted backdrop-blur">
+      <div className="mt-3 max-h-[80vh] overflow-auto rounded-lg border border-line bg-canvas">
+        <table className="w-full text-[13px]">
+          <thead className="sticky top-0 z-10 bg-surface text-[11px] text-muted">
             {tab === "cex" ? (
               <tr>
                 <Th label="#" k="rk" sort={sortCex} setSort={setSortCex} right={false} />
@@ -360,7 +372,7 @@ export default function Screener() {
               </tr>
             )}
           </thead>
-          <tbody className="divide-y divide-line/70">
+          <tbody className="divide-y divide-line/60 [&>tr:nth-child(even)]:bg-white/[0.012]">
             {tab === "cex"
               ? (cexView.slice(page * PAGE, page * PAGE + PAGE) as (CoinRow & { live: boolean })[]).map((r) => (
                   <CexRow key={r.id} r={r} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} />
@@ -434,67 +446,55 @@ function MarketPulse({ rows, onPick }: { rows: (CoinRow & { live: boolean })[]; 
   }, [rows]);
   if (!rows.length)
     return (
-      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="h-32 animate-pulse rounded-2xl border border-line bg-surface" />
-        ))}
-      </div>
+      <div className="mt-3 h-[92px] animate-pulse rounded-lg border border-line bg-surface" />
     );
   const pct = (n: number) => (m.total ? (n / m.total) * 100 : 0);
-  const mood = m.buy > m.sell * 1.3 ? ["Cenderung naik", "text-up"] : m.sell > m.buy * 1.3 ? ["Cenderung turun", "text-down"] : ["Seimbang", "text-ink"];
-  const Card = ({ title, children, wide }: { title: string; children: React.ReactNode; wide?: boolean }) => (
-    <div className={`${wide ? "col-span-2 lg:col-span-1" : ""} min-w-0 rounded-2xl border border-line bg-surface p-3 sm:p-4`}>
-      <h2 className="text-sm font-medium text-muted">{title}</h2>
+  const mood = m.buy > m.sell * 1.3 ? ["Lebih banyak sinyal buy", "text-up"] : m.sell > m.buy * 1.3 ? ["Lebih banyak sinyal sell", "text-down"] : ["Seimbang", "text-ink-2"];
+  const Cell = ({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) => (
+    <section className={`min-w-0 px-3 py-2.5 ${className}`}>
+      <h2 className="text-xs text-muted">{title}</h2>
       {children}
-    </div>
+    </section>
   );
   const Mover = ({ r }: { r: CoinRow }) => (
-    <button onClick={() => onPick(r.s)} className="flex w-full items-center justify-between rounded-md px-1 py-0.5 text-left text-sm hover:bg-surface-2">
-      <span className="flex min-w-0 items-center gap-2">
-        {r.img ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={IMG + r.img} alt="" width={16} height={16} loading="lazy" className="h-4 w-4 rounded-full" />
-        ) : (
-          <span className="h-4 w-4 rounded-full bg-surface-2" />
-        )}
-        <span className="truncate font-medium text-ink">{r.s}</span>
-      </span>
+    <button onClick={() => onPick(r.s)} title={`Cari ${r.s}`} className="flex w-full items-center justify-between gap-2 rounded px-1 text-left text-[13px] leading-6 hover:bg-surface-2">
+      <span className="truncate font-medium text-ink">{r.s}</span>
       <Pct x={r.c24} />
     </button>
   );
   return (
-    <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Card title="Suasana pasar" wide>
-        <div className={`mt-1 text-xl font-semibold ${mood[1]}`}>{mood[0]}</div>
-        <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-surface-2" role="img" aria-label={`${m.buy} buy, ${m.flat} netral, ${m.sell} sell`}>
-          <div className="bg-up" style={{ width: `${pct(m.buy)}%` }} />
-          <div className="bg-line-strong" style={{ width: `${pct(m.flat)}%` }} />
-          <div className="bg-down" style={{ width: `${pct(m.sell)}%` }} />
-        </div>
-        <div className="mt-2 flex justify-between text-xs tabular-nums">
+    <div className="mt-3 grid grid-cols-2 divide-line overflow-hidden rounded-lg border border-line bg-surface max-lg:[&>*:nth-child(-n+2)]:border-b max-lg:[&>*]:border-line lg:grid-cols-[1.3fr_1fr_1fr_1fr] lg:divide-x [&>*:nth-child(odd)]:max-lg:border-r">
+      <Cell title="Sentimen sinyal" className="col-span-2 lg:col-span-1">
+        <div className="mt-1 flex items-baseline justify-between gap-2 font-mono text-[13px] tabular-nums">
           <span className="text-up">{m.buy.toLocaleString("id-ID")} buy</span>
           <span className="text-muted">{m.flat.toLocaleString("id-ID")} netral</span>
           <span className="text-down">{m.sell.toLocaleString("id-ID")} sell</span>
         </div>
-      </Card>
-      <Card title="Bitcoin & Ethereum" wide>
+        <div className="mt-1.5 flex h-1.5 overflow-hidden rounded-sm bg-surface-2" role="img" aria-label={`${m.buy} buy, ${m.flat} netral, ${m.sell} sell`}>
+          <div className="bg-up" style={{ width: `${pct(m.buy)}%` }} />
+          <div className="bg-line-strong" style={{ width: `${pct(m.flat)}%` }} />
+          <div className="bg-down" style={{ width: `${pct(m.sell)}%` }} />
+        </div>
+        <p className={`mt-1.5 text-xs ${mood[1]}`}>{mood[0]}</p>
+      </Cell>
+      <Cell title="BTC · ETH">
         {[m.btc, m.eth].map((r) =>
           r ? (
-            <div key={r.s} className="mt-2 flex items-baseline justify-between">
-              <span className="text-sm font-medium text-ink-2">{r.s}</span>
-              <span className="text-right">
-                <span className="text-lg font-semibold text-ink tabular-nums">{fmtPrice(r.p)}</span> <Pct x={r.c24} />
+            <button key={r.s} onClick={() => onPick(r.s)} className="flex w-full items-baseline justify-between gap-2 rounded px-1 text-[13px] leading-6 hover:bg-surface-2">
+              <span className="font-medium text-ink">{r.s}</span>
+              <span className="font-mono tabular-nums">
+                <span className="text-ink">{fmtPrice(r.p)}</span> <Pct x={r.c24} />
               </span>
-            </div>
+            </button>
           ) : null,
         )}
-      </Card>
-      <Card title="Naik terbanyak 24 jam">
-        <div className="mt-1.5 space-y-0.5">{m.up.map((r) => <Mover key={r.id} r={r} />)}</div>
-      </Card>
-      <Card title="Turun terbanyak 24 jam">
-        <div className="mt-1.5 space-y-0.5">{m.down.map((r) => <Mover key={r.id} r={r} />)}</div>
-      </Card>
+      </Cell>
+      <Cell title="Top naik 24j (vol > $1jt)">
+        <div className="mt-0.5">{m.up.slice(0, 3).map((r) => <Mover key={r.id} r={r} />)}</div>
+      </Cell>
+      <Cell title="Top turun 24j (vol > $1jt)" className="max-lg:col-span-2">
+        <div className="mt-0.5">{m.down.slice(0, 3).map((r) => <Mover key={r.id} r={r} />)}</div>
+      </Cell>
     </div>
   );
 }
@@ -513,8 +513,8 @@ function CexRow({ r, open, onToggle }: { r: CoinRow & { live: boolean }; open: b
   return (
     <>
       <tr onClick={onToggle} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle())} tabIndex={0} aria-expanded={open} className={`cursor-pointer transition-colors hover:bg-surface-2 ${open ? "bg-surface-2" : ""}`}>
-        <td className="px-2 py-1.5 text-muted tabular-nums">{r.rk ?? "-"}</td>
-        <td className="px-2 py-1.5">
+        <td className="px-2 py-[5px] text-muted tabular-nums">{r.rk ?? "-"}</td>
+        <td className="px-2 py-[5px]">
           <div className="flex items-center gap-2">
             {r.img ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -526,24 +526,27 @@ function CexRow({ r, open, onToggle }: { r: CoinRow & { live: boolean }; open: b
             <span className="max-w-40 truncate text-xs text-muted">{r.n}</span>
           </div>
         </td>
-        <td className="px-2 py-1.5 text-right tabular-nums text-ink">
+        <td className="px-2 py-[5px] text-right tabular-nums text-ink">
           {fmtPrice(r.p)}
           {r.live && <span title="harga live" className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-up align-middle" />}
         </td>
-        <td className="px-2 py-1.5 text-right">
+        <td className="px-2 py-[5px] text-right">
           <Pct x={r.c1} />
         </td>
-        <td className="px-2 py-1.5 text-right">
+        <td className="px-2 py-[5px] text-right">
           <Pct x={r.c24} />
         </td>
-        <td className="px-2 py-1.5 text-right">
+        <td className="px-2 py-[5px] text-right">
           <Pct x={r.c7} />
         </td>
-        <td className="px-2 py-1.5 text-right tabular-nums text-ink-2">{fmtUsd(r.v)}</td>
-        <td className="px-2 py-1.5 text-right tabular-nums text-ink-2">{fmtUsd(r.mc)}</td>
-        <td className={`px-2 py-1.5 text-right tabular-nums ${r.rsi == null ? "text-muted/60" : r.rsi < 30 ? "text-up" : r.rsi > 70 ? "text-down" : "text-ink-2"}`}>{r.rsi ?? "-"}</td>
-        <td className="px-2 py-1.5 text-right">
-          <SignalBadge s={r.sig} stable={r.why[0] === "stable"} />
+        <td className="px-2 py-[5px] text-right tabular-nums text-ink-2">{fmtUsd(r.v)}</td>
+        <td className="px-2 py-[5px] text-right tabular-nums text-ink-2">{fmtUsd(r.mc)}</td>
+        <td className={`px-2 py-[5px] text-right tabular-nums ${r.rsi == null ? "text-muted/60" : r.rsi < 30 ? "text-up" : r.rsi > 70 ? "text-down" : "text-ink-2"}`}>{r.rsi ?? "-"}</td>
+        <td className="px-2 py-[5px] text-right">
+          <span className="inline-flex items-center gap-2">
+            {r.sig !== null && r.why[0] !== "stable" && <span className={`w-6 text-right font-mono text-xs tabular-nums ${r.sc > 0 ? "text-up" : r.sc < 0 ? "text-down" : "text-muted"}`}>{r.sc > 0 ? `+${r.sc}` : r.sc}</span>}
+            <SignalBadge s={r.sig} stable={r.why[0] === "stable"} />
+          </span>
         </td>
       </tr>
       {open && (
@@ -587,7 +590,7 @@ function DexRowView({ r, open, onToggle }: { r: DexRow; open: boolean; onToggle:
   return (
     <>
       <tr onClick={onToggle} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle())} tabIndex={0} aria-expanded={open} className={`cursor-pointer transition-colors hover:bg-surface-2 ${open ? "bg-surface-2" : ""}`}>
-        <td className="px-2 py-1.5">
+        <td className="px-2 py-[5px]">
           <div className="flex items-center gap-2">
             <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">{CHAIN_LABEL[r.ch] ?? r.ch}</span>
             <span className="font-semibold text-ink">{r.s}</span>
@@ -599,23 +602,23 @@ function DexRowView({ r, open, onToggle }: { r: DexRow; open: boolean; onToggle:
             )}
           </div>
         </td>
-        <td className="px-2 py-1.5 text-right tabular-nums text-ink">{fmtPrice(r.p)}</td>
-        <td className="px-2 py-1.5 text-right">
+        <td className="px-2 py-[5px] text-right tabular-nums text-ink">{fmtPrice(r.p)}</td>
+        <td className="px-2 py-[5px] text-right">
           <Pct x={r.c5m} />
         </td>
-        <td className="px-2 py-1.5 text-right">
+        <td className="px-2 py-[5px] text-right">
           <Pct x={r.c1} />
         </td>
-        <td className="px-2 py-1.5 text-right">
+        <td className="px-2 py-[5px] text-right">
           <Pct x={r.c6} />
         </td>
-        <td className="px-2 py-1.5 text-right">
+        <td className="px-2 py-[5px] text-right">
           <Pct x={r.c24} />
         </td>
-        <td className="px-2 py-1.5 text-right tabular-nums text-ink-2">{fmtUsd(r.v24)}</td>
-        <td className={`px-2 py-1.5 text-right tabular-nums ${(r.liq ?? 0) < 10_000 ? "text-warn" : "text-ink-2"}`}>{fmtUsd(r.liq)}</td>
-        <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-ink-2">{fmtAge(r.age)}</td>
-        <td className="px-2 py-1.5 text-right tabular-nums">
+        <td className="px-2 py-[5px] text-right tabular-nums text-ink-2">{fmtUsd(r.v24)}</td>
+        <td className={`px-2 py-[5px] text-right tabular-nums ${(r.liq ?? 0) < 10_000 ? "text-warn" : "text-ink-2"}`}>{fmtUsd(r.liq)}</td>
+        <td className="whitespace-nowrap px-2 py-[5px] text-right tabular-nums text-ink-2">{fmtAge(r.age)}</td>
+        <td className="px-2 py-[5px] text-right tabular-nums">
           {buyPct == null ? (
             <span className="text-muted/60">-</span>
           ) : (
@@ -624,8 +627,11 @@ function DexRowView({ r, open, onToggle }: { r: DexRow; open: boolean; onToggle:
             </span>
           )}
         </td>
-        <td className="px-2 py-1.5 text-right">
-          <SignalBadge s={r.sig} stable={r.why[0] === "stable"} />
+        <td className="px-2 py-[5px] text-right">
+          <span className="inline-flex items-center gap-2">
+            {r.sig !== null && r.why[0] !== "stable" && <span className={`w-6 text-right font-mono text-xs tabular-nums ${r.sc > 0 ? "text-up" : r.sc < 0 ? "text-down" : "text-muted"}`}>{r.sc > 0 ? `+${r.sc}` : r.sc}</span>}
+            <SignalBadge s={r.sig} stable={r.why[0] === "stable"} />
+          </span>
         </td>
       </tr>
       {open && (
