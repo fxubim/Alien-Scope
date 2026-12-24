@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import kol from "@/config/kol.json";
 import AutoRefresh from "@/components/AutoRefresh";
 import Leaderboard from "@/components/Leaderboard";
 import { loadJson } from "@/lib/data";
@@ -41,8 +42,29 @@ export default async function Page() {
               dimulai {new Date(info.since).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" })}, jadi angkanya makin lengkap tiap hari.
             </p>
             <p>
-              <b className="text-ink">KOL</b> dicocokkan dengan daftar dompet yang diisi pengelola. {info.kols ? `Saat ini ada ${info.kols} dompet di daftar.` : "Daftarnya masih kosong, jadi kolom KOL belum terisi."}
+              <b className="text-ink">KOL</b> dicocokkan dengan daftar {kol.wallets.length} dompet. Sebuah dompet masuk daftar kalau nama dan alamatnya sama persis di minimal dua situs berbeda. Label ini dari pihak ketiga,
+              bukan konfirmasi pemiliknya, dan satu orang bisa punya dompet lain.
             </p>
+            <details>
+              <summary className="cursor-pointer font-medium text-ink">Lihat daftar dompet KOL dan sumbernya</summary>
+              <ul className="mt-2 divide-y divide-line/70">
+                {kol.wallets.map((k) => (
+                  <li key={k.address} className="flex flex-wrap items-baseline gap-x-3 py-1.5">
+                    <b className="w-20 font-medium text-ink">{k.name}</b>
+                    <a className="font-mono text-xs break-all hover:text-ink hover:underline" href={`https://solscan.io/account/${k.address}`} target="_blank" rel="noreferrer">{k.address}</a>
+                    <span className="text-xs text-muted">
+                      Sumber:{" "}
+                      {k.sources.map((s, i) => (
+                        <span key={s}>
+                          {i > 0 && ", "}
+                          <a className="underline hover:text-ink" href={s} target="_blank" rel="noreferrer nofollow">{new URL(s).hostname.replace("www.", "")}</a>
+                        </span>
+                      ))}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
             <p>
               Sumber data memberi paling banyak 300 transaksi per token. Untuk token yang sangat ramai itu tidak sampai 1 jam, dan menitnya ditulis di bawah angkanya.
             </p>

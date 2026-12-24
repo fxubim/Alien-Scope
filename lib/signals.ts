@@ -1,3 +1,4 @@
+import { isPegged, stockTickers } from "./assets";
 import type { CoinRow, FlowRow, SignalRow, SignalStats } from "./types";
 
 export const CHECK_AFTER = 24 * 3_600_000;
@@ -5,6 +6,9 @@ const GIVE_UP_AFTER = 30 * 3_600_000;
 export const MAX_PER_KIND = 10;
 
 type Pick_ = Omit<SignalRow, "t" | "p0" | "b0">;
+
+/** One token can have many pools: signals are counted per token, not per pool. */
+export const signalKey = (x: { id: string; ch?: string; tok?: string }) => (x.tok ? `${x.ch}:${x.tok}` : x.id);
 
 /** DEX: strong wallet buying, and none of the usual ways to lose money fast. */
 export const dexOk = (r: FlowRow) =>
@@ -32,16 +36,17 @@ export const cexOk = (r: CoinRow) =>
   (r.c7 ?? 0) < 60;
 
 export function pickSignals(coins: CoinRow[], flows: FlowRow[]): Pick_[] {
+  const stocks = stockTickers(coins);
   const cex = coins
-    .filter(cexOk)
+    .filter((r) => cexOk(r) && !isPegged(r.s, r.n))
     .sort((a, b) => b.sc - a.sc || (b.v ?? 0) - (a.v ?? 0))
     .slice(0, MAX_PER_KIND)
     .map((r): Pick_ => ({ id: r.id, kind: "cex", s: r.s, n: r.n, q: r.q, ex: r.ex, sc: r.sc, why: r.why }));
   const dex = flows
-    .filter(dexOk)
+    .filter((r) => dexOk(r) && !isPegged(r.s, r.n) && !stocks.has(r.s.toUpperCase()))
     .sort((a, b) => b.sc - a.sc || b.bu - b.su - (a.bu - a.su))
     .slice(0, MAX_PER_KIND)
-    .map((r): Pick_ => ({ id: r.id, kind: "dex", s: r.s, n: r.n, ch: r.ch, pool: r.pool, sc: r.sc, why: r.why }));
+    .map((r): Pick_ => ({ id: r.id, kind: "dex", s: r.s, n: r.n, ch: r.ch, pool: r.pool, tok: r.tok, sc: r.sc, why: r.why }));
   return [...cex, ...dex];
 }
 
@@ -57,10 +62,10 @@ export function updateHistory(h: SignalRow[], picks: Pick_[], price: (x: { id: s
     if (p1) return { ...x, p1, b1: btc, t1: now };
     return now - x.t >= GIVE_UP_AFTER ? { ...x, miss: true } : x;
   });
-  const open = new Set(next.filter((x) => now - x.t < CHECK_AFTER).map((x) => x.id));
+  const open = new Set(next.filter((x) => now - x.t < CHECK_AFTER).map(signalKey));
   for (const k of picks) {
     const p0 = price(k);
-    if (p0 && !open.has(k.id)) next.push({ ...k, t: now, p0, b0: btc });
+    if (p0 && !open.has(signalKey(k))) next.push({ ...k, t: now, p0, b0: btc });
   }
   return next.slice(-keep);
 }

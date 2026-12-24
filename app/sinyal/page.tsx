@@ -90,7 +90,7 @@ export default async function Page() {
           </div>
           <section className="mt-8" aria-labelledby="bursa">
             <h2 id="bursa" className="text-xl font-semibold text-ink">Koin di bursa</h2>
-            <p className="mt-1 text-sm text-muted">Tren naik, volume di atas $1 juta, market cap di atas $20 juta, dan belum naik terlalu tinggi.</p>
+            <p className="mt-1 text-sm text-muted">Tren naik, volume di atas $1 juta, market cap di atas $20 juta, dan belum naik terlalu tinggi. Saham token, ETF, emas, dan salinan koin lain (wrapped/staked) tidak ikut.</p>
             <List rows={f.active.filter((x) => x.kind === "cex")} empty="Tidak ada koin bursa yang lolos saat ini. Menunggu juga pilihan." />
           </section>
           <section className="mt-10" aria-labelledby="dex">
@@ -100,6 +100,11 @@ export default async function Page() {
           </section>
           <section className="mt-10" aria-labelledby="hasil">
             <h2 id="hasil" className="text-xl font-semibold text-ink">Hasil sinyal setelah 24 jam</h2>
+            <p className="mt-1 max-w-[75ch] text-sm leading-relaxed">
+              Rumus koin bursa juga diuji ke harga masa lalu: 252 koin Binance, Juni sampai November 2026. Dalam 24 jam, koin yang lolos rata-rata 0,3% sampai 0,5% di bawah Bitcoin. Jadi pakai daftar ini untuk memilih
+              koin yang mau diriset, bukan sebagai tanda harga pasti naik. Sinyal token DEX belum bisa diuji dengan cara ini.
+            </p>
+            <p className="mt-1 max-w-[75ch] text-sm text-muted">Catatan di bawah tetap memuat saham token yang sempat lolos sebelum 24 Desember 2026.</p>
             {few && <p className="mt-1 text-sm text-warn">Hasil yang terkumpul masih di bawah 100 sinyal, jadi belum cukup untuk menilai apakah rumus ini bagus.</p>}
             <div className="mt-3 overflow-x-auto rounded-xl border border-line">
               <table className="w-full text-sm">

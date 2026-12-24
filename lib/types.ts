@@ -111,6 +111,7 @@ export interface SignalRow {
   n: string;
   ch?: string;
   pool?: string;
+  tok?: string;
   q?: string;
   ex?: string;
   t: number; // first given at (ms)

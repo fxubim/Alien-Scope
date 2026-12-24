@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { pool } from "../lib/http";
 import { scoreCandles } from "../lib/score";
 import { fetchAllTickers, type Ticker } from "../lib/tickers";
-import { due, pickSignals, statsOf, updateHistory } from "../lib/signals";
+import { due, pickSignals, signalKey, statsOf, updateHistory } from "../lib/signals";
 import type { ActiveSignal, Analysis, CoinRow, DataFile, DexRow, FlowRow, SignalFile } from "../lib/types";
 import { fetchCoinGecko } from "./coingecko";
 import { applyLore, fetchCoinLore, samePrice, type Fresh } from "./coinlore";
@@ -260,21 +260,21 @@ async function main() {
 
   // 7. buy signals, and the result of the ones given 24h ago
   const coinById = new Map(rows.map((r) => [r.id, r]));
-  const flowById = new Map(flows.map((r) => [r.id, r]));
+  const flowByKey = new Map(flows.map((r) => [signalKey(r), r]));
   const coinPrice = (id: string) => {
     const r = coinById.get(id);
     return (r?.q && tickers[r.q]?.p) || r?.p;
   };
   const picks = pickSignals(rows, flows);
   const history = updateHistory(oldSignals, picks, (x) => (x.kind === "cex" ? coinPrice(x.id) : poolPrice.get(x.id)), tickers.BTC?.p, now);
-  const picked = new Set(picks.map((x) => x.id));
+  const picked = new Set(picks.map(signalKey));
   // newest log entry of every coin that qualifies right now, with current numbers
-  const active = [...new Map(history.filter((x) => picked.has(x.id) && !x.t1).map((x) => [x.id, x])).values()].map((x): ActiveSignal => {
+  const active = [...new Map(history.filter((x) => picked.has(signalKey(x)) && !x.t1).map((x) => [signalKey(x), x])).values()].map((x): ActiveSignal => {
     if (x.kind === "cex") {
       const r = coinById.get(x.id)!;
       return { ...x, sc: r.sc, why: r.why, p: coinPrice(x.id)!, c1: r.c1, c24: r.c24, v: r.v, mc: r.mc };
     }
-    const r = flowById.get(x.id)!;
+    const r = flowByKey.get(signalKey(x))!;
     const { wb, ws, sb, ss, kb, ks } = r;
     return { ...x, sc: r.sc, why: r.why, p: r.p, c1: r.c1, c24: r.c24, v: r.v24, mc: r.mc, liq: r.liq, flow: { wb, ws, sb, ss, kb, ks } };
   });
