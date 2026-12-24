@@ -49,7 +49,7 @@ function close() {
 function summary(x) {
   const p = [];
   if (x.launches) p.push(`${x.launches} pembuat meluncurkan koin dalam 10 menit`);
-  if (x.isNew) p.push("sejam sebelumnya belum ada");
+  if (x.isNew) p.push("belum terlihat sebelumnya");
   else if (x.ratio >= 1.5) p.push(`${nf(x.ratio, 1)}× dari biasanya`);
   if (x.tr5) p.push(`${nf(x.tr5)} trader dalam 5 menit`);
   return p.length ? p.join(", ") + "." : `${x.size} koin, belum ada gerakan baru.`;
@@ -130,7 +130,7 @@ function detail(x) {
   const fact = (up, ...t) => el("li", { className: up ? "up" : "" }, el("span", {}, ...t));
   const f = [];
   if (x.source?.url) f.push(fact(true, `${x.source.n} koin merujuk ke sumber yang sama: `, out(x.source.url, "buka unggahannya"), "."));
-  f.push(fact(x.isNew || x.ratio >= 1.5, `${x.launches} pembuat berbeda meluncurkan koin dalam 10 menit terakhir${x.isNew ? ". Sejam sebelumnya belum ada" : x.ratio != null ? `, ${nf(x.ratio, 1)}× laju sejam sebelumnya` : ""}.`));
+  f.push(fact(x.isNew || x.ratio >= 1.5, `${x.launches} pembuat berbeda meluncurkan koin dalam 10 menit terakhir${x.isNew ? ". Sebelumnya belum terlihat selama dipantau" : x.ratio != null ? `, ${nf(x.ratio, 1)}× laju sejam sebelumnya` : ""}.`));
   f.push(fact(x.tr5 >= 60, `${nf(x.tr5)} trader aktif dalam 5 menit, dijumlah dari semua koinnya. Satu orang bisa terhitung di beberapa koin.`));
   if (x.volX != null) f.push(fact(x.volX >= 1.5, `Volume 5 menit terakhir ${nf(x.volX, 1)}× rata-rata sejam.`));
   if (x.buyShare != null) f.push(fact(x.buyShare >= 0.58, `${nf(x.buyShare * 100)}% volume adalah pembelian.`));

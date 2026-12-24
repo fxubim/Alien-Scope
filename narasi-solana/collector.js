@@ -139,7 +139,8 @@ function track(list, now) {
     if (!x.warm || x.status !== "cepat" || x.fame >= 0.6) continue;
     if (log.some((e) => (e.key === x.key || e.label === x.label) && now - e.t < 6 * HOUR)) continue;
     const c = x.coins[0];
-    if (!c?.mc) continue;
+    // satu koin cukup dicatat sekali walau masuk dua narasi, supaya rapornya tidak dobel
+    if (!c?.mc || log.some((e) => e.id === c.id && now - e.t < 6 * HOUR)) continue;
     log.unshift({ key: x.key, label: x.label, t: now, heat: x.heat, tr1: x.tr1, id: c.id, s: c.s, mc0: c.mc, peak: c.mc, last: c.mc, seen: now });
   }
   followLog(log, (id) => coins.get(id));
