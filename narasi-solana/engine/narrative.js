@@ -38,6 +38,9 @@ export function toCoin(t, now) {
     pc1: Number.isFinite(s1.priceChange) ? s1.priceChange : null,
     top: Number.isFinite(a.topHoldersPercentage) ? a.topHoldersPercentage : null,
     dm: n0(a.devMints),
+    dmg: n0(a.devMigrations), // koin pembuat ini yang lulus ke bursa
+    ob5: n0(s5.numOrganicBuyers), // pembeli yang menurut Jupiter bukan bot
+    os: n0(t.organicScore),
     mintOff: a.mintAuthorityDisabled ?? null,
     frzOff: a.freezeAuthorityDisabled ?? null,
   };
@@ -281,7 +284,7 @@ export function risks(c) {
   if (c.mintOff === false) r.push("Pasokan masih bisa ditambah pembuatnya");
   if (c.frzOff === false) r.push("Pembuat bisa membekukan dompet");
   if (c.top != null && c.top >= 40) r.push(`Pemegang terbesar menguasai ${Math.round(c.top)}%`);
-  if (c.dm >= 20) r.push(`Pembuatnya sudah membuat ${c.dm.toLocaleString("id-ID")} koin`);
+  if (c.dm >= 20) r.push(`Pembuatnya sudah membuat ${c.dm.toLocaleString("id-ID")} koin, ${c.dmg ? c.dmg.toLocaleString("id-ID") : "belum ada"} yang lulus ke bursa`);
   if (c.liq > 0 && c.liq < 1000) r.push("Likuiditas sangat tipis");
   return r;
 }
@@ -303,20 +306,69 @@ export function watchlist(coins, home, now, max = 10) {
   return out.sort((a, b) => b.score - a.score || b.c.tr5 - a.c.tr5).slice(0, max);
 }
 
-/** Catat koin yang baru masuk daftar dan ikuti harganya. `h1` = nilai pasar sekitar sejam setelah masuk, kalau sempat terpantau. */
-export function followPicks(picks, list, get, now) {
+/** Koin pembanding: diambil acak dari koin bernarasi yang juga diperdagangkan tapi tidak masuk daftar. */
+export function pickControl(coins, home, now, used, rand = Math.random) {
+  const pool = [];
+  for (const c of coins) {
+    const age = now - c.t;
+    if (home[c.id] && !used.has(c.id) && !c.gone && c.mc && c.tr5 >= 5 && now - c.up <= 3 * MIN && age >= 3 * MIN && age <= 360 * MIN) pool.push(c);
+  }
+  return pool[Math.floor(rand() * pool.length)] ?? null;
+}
+
+/** Ciri koin saat masuk daftar. Belum mengubah skor: hasilnya dikumpulkan dulu, baru dinilai. */
+export const TRAITS = [
+  { key: "org", label: "Ada pembeli organik", test: (c) => c.ob5 > 0 || c.os > 0 },
+  { key: "dev", label: "Pembuatnya pernah meluluskan koin", test: (c) => c.dmg > 0 },
+  { key: "own", label: "Sudah punya 300 pemegang", test: (c) => c.h >= 300 },
+  { key: "liq", label: "Likuiditas di atas $10 rb", test: (c) => c.liq >= 10_000 },
+  { key: "small", label: "Nilai pasar masih di bawah $15 rb", test: (c) => c.mc < 15_000 },
+  { key: "jump", label: "Sudah naik 50% dalam 5 menit", test: (c) => c.pc5 >= 50 },
+];
+const traitsOf = (c) => Object.fromEntries(TRAITS.map((x) => [x.key, x.test(c)]));
+
+// menit yang dicatat dan batas akhir pembacaannya
+export const MARKS = [[5, 8], [15, 22], [30, 42], [60, 90]];
+
+/** Catat koin yang baru masuk dan ikuti harganya. `m` = nilai pasar dibanding saat masuk, pada menit ke-5, 15, 30, dan 60. */
+export function followPicks(picks, coins, get, now) {
   const have = new Set(picks.map((e) => e.id));
-  for (const { c } of list) if (!have.has(c.id)) picks.unshift({ id: c.id, s: c.s, n: c.n, t: now, mc0: c.mc, last: c.mc, peak: c.mc, seen: c.up, h1: null, gone: false });
+  for (const c of coins) if (!have.has(c.id)) picks.unshift({ id: c.id, s: c.s, n: c.n, t: now, mc0: c.mc, last: c.mc, peak: c.mc, tp: 0, seen: c.up, m: {}, f: traitsOf(c), gone: false });
   for (const e of picks) {
+    e.m ??= e.h1 ? { 60: e.h1 / e.mc0 } : {}; // catatan versi lama
     const c = get(e.id);
     if (!c) continue;
     e.gone = !!c.gone;
     if (c.gone || !c.mc || c.up <= e.seen) continue;
-    Object.assign(e, { last: c.mc, peak: Math.max(e.peak, c.mc), seen: c.up });
-    const d = c.up - e.t;
-    if (e.h1 == null && d >= 60 * MIN && d <= 90 * MIN) e.h1 = c.mc;
+    const d = (c.up - e.t) / MIN;
+    if (c.mc > e.peak) e.peak = c.mc;
+    if (d <= 60 && e.tp != null && c.mc > (e.top ?? e.mc0)) Object.assign(e, { top: c.mc, tp: d }); // puncak selama sejam pertama
+    Object.assign(e, { last: c.mc, seen: c.up });
+    for (const [k, end] of MARKS) if (e.m[k] == null && d >= k && d <= end) e.m[k] = c.mc / e.mc0;
   }
-  return picks.filter((e) => now - e.t < 7 * 1440 * MIN).slice(0, 300);
+  return picks.filter((e) => now - e.t < 7 * 1440 * MIN).slice(0, 400);
+}
+
+export function median(xs) {
+  const a = xs.filter(Number.isFinite).sort((x, y) => x - y), k = a.length >> 1;
+  return a.length ? (a.length % 2 ? a[k] : (a[k - 1] + a[k]) / 2) : null;
+}
+const result = (es, k = 60) => {
+  const r = es.map((e) => e.m?.[k]).filter((x) => x != null);
+  return { n: r.length, up: r.filter((x) => x > 1).length, median: r.length ? median(r) - 1 : null };
+};
+/** Rapor: hanya koin yang harganya benar-benar terbaca pada menit itu. */
+export function report(picks, control) {
+  const hour = picks.filter((e) => e.m?.[60] != null);
+  return {
+    picks: result(picks), control: result(control),
+    curve: MARKS.map(([k]) => ({ k, a: result(picks, k), b: result(control, k) })),
+    peak: median(hour.filter((e) => e.tp != null).map((e) => e.tp)),
+    traits: TRAITS.map(({ key, label }) => {
+      const es = hour.filter((e) => e.f);
+      return { label, yes: result(es.filter((e) => e.f[key])), no: result(es.filter((e) => !e.f[key])) };
+    }),
+  };
 }
 
 /** Riwayat sinyal: harga terbaru dan puncaknya. Harga dari koin yang tidak lagi dijawab sumber data tidak dipakai. */
@@ -337,11 +389,4 @@ export function cover(covered, run, oldest, newest, now) {
   const to = Math.floor(now / MIN);
   for (let m = Math.max(Math.ceil(run.start / MIN), to - 10); m <= to; m++) covered.add(m);
   return run;
-}
-
-/** Rapor jujur: hanya koin yang harganya terbaca sejam setelah masuk daftar. */
-export function pickTally(picks) {
-  const ch = picks.filter((e) => e.h1 != null).map((e) => e.h1 / e.mc0 - 1).sort((a, b) => a - b);
-  const k = ch.length >> 1;
-  return { n: ch.length, up: ch.filter((x) => x > 0).length, median: ch.length ? (ch.length % 2 ? ch[k] : (ch[k - 1] + ch[k]) / 2) : null };
 }

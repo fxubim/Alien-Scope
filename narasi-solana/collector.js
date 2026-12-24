@@ -1,5 +1,5 @@
 // Pengumpul data. Jalan di Web Worker supaya tetap bekerja saat tab tidak sedang dilihat.
-import { analyze, cover, followLog, followPicks, pickTally, toCoin, watchlist } from "./engine/narrative.js";
+import { analyze, cover, followLog, followPicks, pickControl, report, toCoin, watchlist } from "./engine/narrative.js";
 
 const JUP = "https://api.jup.ag/tokens/v2/";
 const DEXS = "https://api.dexscreener.com/";
@@ -10,9 +10,11 @@ const coins = new Map();
 const covered = new Set();
 let log = []; // riwayat sinyal
 let picks = []; // koin yang pernah masuk Koin pantauan
+let control = []; // koin acak sebagai pembanding
 const kept = new Map(); // id -> waktu masuk daftar, selama 24 jam
 let prev = new Map();
 let run = null; // rentang pantauan yang sedang bersambung
+let pace = null; // perkiraan koin lahir per menit dari satu kali baca, dipakai sebelum lima menit penuh terpantau
 let lastOk = 0, error = null, lastSave = 0, lastPost = 0;
 
 /* ---------- simpan di perangkat ---------- */
@@ -43,18 +45,19 @@ async function load() {
   for (const m of s.covered ?? []) covered.add(m);
   log = s.log ?? [];
   picks = s.picks ?? [];
+  control = s.control ?? [];
   keep(now);
 }
 /** Koin yang hasilnya sedang dicatat tidak boleh dibuang dan harganya terus dibaca. */
 function keep(now) {
   kept.clear();
-  for (const e of [...log, ...picks]) if (now - e.t < 24 * HOUR) kept.set(e.id, Math.max(e.t, kept.get(e.id) ?? 0));
+  for (const e of [...log, ...picks, ...control]) if (now - e.t < 24 * HOUR) kept.set(e.id, Math.max(e.t, kept.get(e.id) ?? 0));
 }
 async function save() {
   lastSave = Date.now();
   // kolom berawalan _ hanya hasil hitungan sementara
   const plain = [...coins.values()].map((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k[0] !== "_")));
-  await kv("readwrite", (o) => o.put({ coins: plain, covered: [...covered], log, picks }, "state"));
+  await kv("readwrite", (o) => o.put({ coins: plain, covered: [...covered], log, picks, control }, "state"));
 }
 
 /* ---------- jaringan ---------- */
@@ -96,6 +99,8 @@ async function pollRecent() {
   if (!got.length) return;
   lastOk = Date.now();
   const ts = got.map((c) => c.t);
+  const span = (Math.max(...ts) - Math.min(...ts)) / MIN;
+  if (span > 0.05) pace = pace == null ? (ts.length - 1) / span : pace * 0.8 + ((ts.length - 1) / span) * 0.2;
   run = cover(covered, run, Math.min(...ts), Math.max(...ts), lastOk);
 }
 
@@ -162,7 +167,15 @@ function publish(force) {
   prev = new Map(list.map((x) => [x.key, x.ids]));
   track(list, now);
   const hot = watchlist(coins.values(), home, now);
-  picks = followPicks(picks, hot, (id) => coins.get(id), now);
+  const get = (id) => coins.get(id), used = new Set([...picks, ...control].map((e) => e.id));
+  const fresh = hot.map((x) => x.c).filter((c) => !picks.some((e) => e.id === c.id)), twins = [];
+  for (const c of hot) used.add(c.c.id);
+  for (const _ of fresh) {
+    const c = pickControl(coins.values(), home, now, used);
+    if (c) used.add(c.id), twins.push(c);
+  }
+  picks = followPicks(picks, fresh, get, now);
+  control = followPicks(control, twins, get, now);
   keep(now);
   const m = Math.floor(now / MIN);
   let cov = 0;
@@ -177,9 +190,9 @@ function publish(force) {
   let cov5 = 0;
   for (let i = 1; i < 6; i++) if (covered.has(m - i)) cov5++;
   send({
-    now, lastOk, error, cov, total: coins.size, perMin: cov5 === 5 ? recent / 5 : null, feed, log,
+    now, lastOk, error, cov, total: coins.size, perMin: cov5 === 5 ? recent / 5 : pace, feed, log,
     hot: hot.map(({ c, buy, score }) => ({ c: slim(c), buy, score, key: home[c.id], label: labels[home[c.id]] })),
-    picks: picks.slice(0, 60), tally: pickTally(picks),
+    picks: picks.slice(0, 60), rep: report(picks, control),
     list: list.map(({ ids, coins: cs, ...x }) => ({ ...x, coins: cs.slice(0, 40).map(slim), home: cs.filter((c) => home[c.id] === x.key).length })),
   });
   if (now - lastSave > 20_000) save();

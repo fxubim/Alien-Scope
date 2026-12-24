@@ -19,15 +19,16 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,400..700&family=Instrument+Sans:wght@400..600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
   <section class="sea" aria-label="Peta kedalaman narasi">
     <header>
-      <h1>Alien Call</h1>
-      <p>Narasi koin baru Solana, sebelum naik ke permukaan.</p>
+      <p class="brand"><img src="icon.svg" alt="" width="24" height="24">Alien Call</p>
+      <h1><span id="rate"></span><span id="hook">Koin baru lahir tiap menit</span></h1>
+      <p class="ask">Mana yang naik? UFO menyorot narasi yang mulai ramai selagi masih di dasar</p>
     </header>
     <canvas id="water" aria-hidden="true"></canvas>
     <canvas id="sea" aria-hidden="true"></canvas>
@@ -44,6 +45,7 @@
       <button type="button" role="tab" id="tab-pantauan" aria-controls="view" aria-selected="false" data-tab="pantauan" tabindex="-1">Koin pantauan</button>
       <button type="button" role="tab" id="tab-baru" aria-controls="view" aria-selected="false" data-tab="baru" tabindex="-1">Baru lahir</button>
       <button type="button" role="tab" id="tab-riwayat" aria-controls="view" aria-selected="false" data-tab="riwayat" tabindex="-1">Riwayat</button>
+      <i id="ink" aria-hidden="true"></i>
     </nav>
     <p id="alert" class="alert" role="alert" hidden></p>
     <div id="view" role="tabpanel" aria-labelledby="tab-narasi" tabindex="-1"></div>

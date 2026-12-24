@@ -1,7 +1,7 @@
 // Jalankan: node --test narasi-solana/test/narrative.check.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyze, discover, measure, risks, safeUrl, sourceKey, statusOf, terms, themeOf, toCoin, watchlist, followPicks, followLog, pickTally, cover as coverRun } from "../engine/narrative.js";
+import { analyze, discover, measure, risks, safeUrl, sourceKey, statusOf, terms, themeOf, toCoin, watchlist, followPicks, followLog, pickControl, report, cover as coverRun } from "../engine/narrative.js";
 
 const NOW = 1_797_958_000_000, MIN = 60_000;
 let k = 0;
@@ -111,19 +111,33 @@ test("watchlist: yang aktif masuk, yang berbahaya atau tanpa narasi tidak", () =
   const home = Object.fromEntries(all.filter((c) => c !== lone).map((c) => [c.id, "k"]));
   assert.deepEqual(watchlist(all, home, NOW).map((x) => x.c.id), [good.id, risky.id]);
 });
-test("followPicks: hasil sejam dicatat sekali, koin mati ikut dihitung", () => {
-  const a = { id: "a", s: "A", n: "A", mc: 100, up: NOW }, b = { id: "b", s: "B", n: "B", mc: 100, up: NOW };
-  let p = followPicks([], [{ c: a }, { c: b }], () => null, NOW);
-  const at = (min, ma, mb) => (p = followPicks(p, [{ c: a }], (id) => ({ mc: id === "a" ? ma : mb, up: NOW + min * MIN }), NOW + min * MIN));
+test("followPicks dan report: hasil tiap menit dicatat sekali, koin mati ikut dihitung", () => {
+  const a = coin({ id: "a", mc: 100, up: NOW, dmg: 2 }), b = coin({ id: "b", mc: 100, up: NOW, dmg: 0 });
+  let p = followPicks([], [a, b], () => null, NOW);
+  const at = (min, ma, mb) => (p = followPicks(p, [], (id) => ({ mc: id === "a" ? ma : mb, up: NOW + min * MIN }), NOW + min * MIN));
   at(30, 300, 50);
-  assert.equal(pickTally(p).n, 0);
+  assert.equal(report(p, []).picks.n, 0);
   at(61, 150, 10);
-  at(70, 900, 900);
-  assert.equal(p.length, 2);
-  const r = pickTally(p);
-  assert.equal(r.n, 2);
-  assert.equal(r.up, 1);
-  assert.ok(Math.abs(r.median + 0.2) < 1e-9);
+  at(70, 200, 200);
+  const r = report(p, []);
+  assert.deepEqual([r.picks.n, r.picks.up, r.control.n], [2, 1, 0]);
+  assert.ok(Math.abs(r.picks.median + 0.2) < 1e-9);
+  assert.ok(Math.abs(r.curve[2].a.median - 0.75) < 1e-9);
+  assert.equal(r.curve[0].a.n, 0);
+  const dev = r.traits.find((x) => x.label.startsWith("Pembuatnya"));
+  assert.ok(Math.abs(dev.yes.median - 0.5) < 1e-9 && Math.abs(dev.no.median + 0.9) < 1e-9);
+  assert.equal(p.find((e) => e.id === "a").tp, 30);
+});
+test("followPicks: catatan versi lama tetap terbaca, tanpa ciri", () => {
+  const p = followPicks([{ id: "x", t: NOW, mc0: 100, last: 1, peak: 1, seen: 0, h1: 50 }], [], () => null, NOW);
+  const r = report(p, []);
+  assert.equal(r.picks.median, -0.5);
+  assert.equal(r.traits[0].no.n, 0);
+});
+test("pickControl: tidak mengambil koin yang sudah dipakai atau tanpa narasi", () => {
+  const ok = { t: NOW - 10 * MIN, up: NOW, tr5: 9, mc: 1e4 }, a = coin(ok), b = coin(ok), c = coin(ok);
+  assert.equal(pickControl([a, b, c], { [a.id]: "k", [b.id]: "k" }, NOW, new Set([a.id])).id, b.id);
+  assert.equal(pickControl([a], {}, NOW, new Set()), null);
 });
 test("cover: celah antar jawaban tidak dianggap terpantau", () => {
   const set = new Set(), m = Math.floor(NOW / MIN), at = (x) => (m + x) * MIN;

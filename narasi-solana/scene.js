@@ -22,7 +22,9 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
   const water = createWater(waterCanvas);
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const nodes = new Map(), icons = new Map(), seen = new Set();
-  const born = [], fizz = [], plankton = [], smoke = [];
+  const born = [], fizz = [], plankton = [], smoke = [], rings = [], fish = [];
+  const hand = { x: 0, y: 0, on: false }; // jari atau kursor di dalam air
+  let intro = 0; // UFO turun sekali saat halaman dibuka
   let W = 0, H = 0, top = 0, bed = 0, t = 0, last = 0, raf = 0, paused = false, first = true, small = false;
   let back = null, picked = null, hover = null, call = null;
   const ufo = { x: 0, vx: 0, bx: 0, by: 0, br: 40, set: false };
@@ -34,8 +36,9 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
     const r = canvas.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1);
     if (!r.width || !r.height) return;
     if (W) for (const n of nodes.values()) (n.x *= r.width / W), (n.y *= r.height / H);
-    if (W) (ufo.x *= r.width / W), (ufo.bx *= r.width / W);
+    if (W) (ufo.x *= r.width / W), (ufo.bx *= r.width / W), (ufo.by *= r.height / H);
     if (W) for (const p of [...plankton, ...born]) (p.x *= r.width / W), (p.y += r.height - H), "tx" in p && ((p.tx *= r.width / W), (p.ty += r.height - H));
+    if (W) for (const f of fish) (f.x *= r.width / W), (f.y *= r.height / H);
     W = r.width;
     H = r.height;
     small = W < 600;
@@ -43,7 +46,7 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
     canvas.height = Math.round(H * d);
     g.setTransform(d, 0, 0, d, 0, 0);
     water?.size(W, H);
-    top = small ? 156 : 142;
+    top = small ? 226 : 206;
     bed = H - 74;
     // latar tetap digambar sekali per ukuran
     back = document.createElement("canvas");
@@ -93,6 +96,11 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
     }
     ground("#050f20", floorAt);
   }
+  /** Gelombang sonar: `r` jari-jari awal, `h` kecepatan narasi yang menentukan warnanya. */
+  const ring = (x, y, r, h, wait = 0) => rings.length < 40 && rings.push({ x, y, r, h, l: 1, wait });
+  const ping = (n) => {
+    for (let i = 0; i < 3; i++) ring(n.x, n.y, n.r, n.d.heat, i * 0.28);
+  };
   const vent = (i) => {
     const v = VENTS[i % VENTS.length], x = W * v;
     return { x, y: floorAt(x) - 34 - hash("v" + v) * 20 };
@@ -117,7 +125,7 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
 
   function update(state) {
     if (!W) return;
-    const max = small ? 8 : 14, show = [];
+    const max = small ? 8 : 14, show = [], before = call;
     call = state.call;
     for (const x of state.list) {
       if (x.kind === "tema" && !x.home && x.key !== picked && x.key !== call) continue; // semua koinnya sudah tampil di kelompok yang lebih khusus
@@ -131,6 +139,7 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
         n = { x: W * (0.12 + 0.76 * hash(x.key)), y: first ? yOf(x.fame) : bed, vx: 0, vy: 0, r: first ? 14 : 2, a: 0, hit: 0, ph: hash(x.key + "p") * TAU };
         nodes.set(x.key, n);
       }
+      if (!first && ((x.status === "cepat" && n.d && n.d.status !== "cepat") || (x.key === call && call !== before))) n.ping = true;
       n.d = x;
       n.gone = false;
       n.R = k * Math.min(90, 17 + Math.sqrt(x.size) * 8);
@@ -156,7 +165,7 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
     const t0 = t;
     for (let i = 0; i < 240; i++) step(1 / 30);
     t = t0; // waktu tidak maju, supaya isi gelembung tidak melompat tiap data baru
-    fizz.length = 0;
+    fizz.length = rings.length = 0;
     draw();
   }
 
@@ -169,9 +178,13 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
 
   function step(dt) {
     t += dt;
+    intro = Math.min(1, intro + dt / 1.7);
     for (const [key, n] of nodes) {
       n.a += ((n.gone ? 0 : 1) - n.a) * Math.min(1, dt * 2.2);
-      n.r += ((n.gone ? 4 : n.R) - n.r) * Math.min(1, dt * 1.6);
+      n.r += ((n.gone ? 4 : n.R * (n.d.key === hover ? 1.1 : 1)) - n.r) * Math.min(1, dt * (n.d.key === hover ? 7 : 1.6));
+      if (n.ping) (n.ping = false), ping(n);
+      // yang sedang naik cepat memancarkan sinyal sendiri
+      if (n.d.status === "cepat" && !n.gone && (n.next = (n.next ?? 1 + n.ph) - dt) < 0) (n.next = 5), ring(n.x, n.y, n.r, n.d.heat);
       n.hit = Math.max(0, n.hit - dt * 1.6);
       if (n.gone && n.a < 0.03) {
         nodes.delete(key);
@@ -217,6 +230,12 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
     ufo.by += (to.y - ufo.by) * kb;
     ufo.br += (to.r - ufo.br) * kb;
 
+    for (let i = rings.length; i--; ) {
+      const o = rings[i];
+      if ((o.wait -= dt) > 0) continue;
+      if ((o.l -= dt / 1.5) <= 0) rings.splice(i, 1);
+    }
+    swim(dt);
     for (let i = 0; i < VENTS.length; i++)
       if (Math.random() < dt * 5 && smoke.length < 90) {
         const v = vent(i);
@@ -260,10 +279,57 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
       p.a = Math.min(1, p.a + dt * 0.6);
       p.y += (p.ty - p.y) * dt * 0.5;
       p.x += (p.tx - p.x) * dt * 0.25 + Math.sin(t * 0.4 + p.p) * dt * 6;
+      if (hand.on) {
+        const dx = p.x - hand.x, dy = p.y - hand.y, d = Math.hypot(dx, dy) || 1;
+        if (d < 80) (p.x += (dx / d) * (80 - d) * dt * 3), (p.y += (dy / d) * (80 - d) * dt * 3);
+      }
     }
   }
 
-  const font = (px, w = 700) => (g.font = `${w} ${px}px Archivo, "Segoe UI", sans-serif`);
+  /** Kawanan ikan: mengejar titik yang berkelana, saling jaga jarak, menghindari gelembung dan tangan. */
+  function swim(dt) {
+    const many = small ? 12 : 26;
+    while (fish.length < many) fish.push({ x: -40 - Math.random() * 120, y: lerp(top, bed, 0.4) + Math.random() * 60, vx: 40, vy: 0, p: Math.random() * TAU });
+    fish.length = many;
+    const gx = W * (0.5 + 0.46 * Math.sin(t * 0.11 + 4.9)), gy = lerp(top, bed, 0.45 + 0.27 * Math.sin(t * 0.17));
+    for (const f of fish) {
+      let ax = (gx + Math.cos(f.p * 7) * 46 - f.x) * 0.5, ay = (gy + Math.sin(f.p * 5) * 26 - f.y) * 0.6;
+      const away = (x, y, r, k) => {
+        const dx = f.x - x, dy = f.y - y, d = Math.hypot(dx, dy) || 1;
+        if (d < r) (ax += (dx / d) * (r - d) * k), (ay += (dy / d) * (r - d) * k);
+      };
+      for (const o of fish) if (o !== f) away(o.x, o.y, 17, 9);
+      for (const n of nodes.values()) away(n.x, n.y, n.r + 22, 11);
+      if (hand.on) away(hand.x, hand.y, 120, 16);
+      f.vx += ax * dt;
+      f.vy += ay * dt;
+      const v = Math.hypot(f.vx, f.vy) || 1, lim = clamp(v * Math.exp(-dt * 0.5), 22, 190);
+      f.vx *= lim / v;
+      f.vy *= lim / v;
+      f.x += f.vx * dt;
+      f.y = clamp(f.y + f.vy * dt, top + 24, bed - 20);
+    }
+  }
+  function school() {
+    g.fillStyle = "rgba(196,232,226,.6)";
+    for (const f of fish) {
+      const wag = Math.sin(t * 9 + f.p) * 1.6;
+      g.save();
+      g.translate(f.x, f.y);
+      g.rotate(Math.atan2(f.vy, f.vx));
+      g.beginPath();
+      g.moveTo(6, 0);
+      g.quadraticCurveTo(1, -3.2, -5, 0);
+      g.lineTo(-9, wag - 2.6);
+      g.lineTo(-8, wag + 2.6);
+      g.lineTo(-5, 0);
+      g.quadraticCurveTo(1, 3.2, 6, 0);
+      g.fill();
+      g.restore();
+    }
+  }
+
+  const font = (px, w = 600) => (g.font = `${w} ${px}px "Instrument Sans", "Segoe UI", sans-serif`);
   const dot = (x, y, r) => {
     g.beginPath();
     g.arc(x, y, r, 0, TAU);
@@ -312,7 +378,7 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
     const { x, y, r } = n, h = n.d.heat, halo = r * (1.4 + h / 110);
     g.globalAlpha = n.a * dim;
     const glow = g.createRadialGradient(x, y, r * 0.7, x, y, halo);
-    glow.addColorStop(0, heatColor(h, 0.08 + h / 170));
+    glow.addColorStop(0, heatColor(h, 0.04 + h / 340));
     glow.addColorStop(1, heatColor(h, 0));
     g.fillStyle = glow;
     dot(x, y, halo);
@@ -359,10 +425,12 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
     g.stroke();
   }
 
-  const craftY = () => top - (small ? 36 : 40) + Math.sin(t * 1.1) * 3;
+  const ease = (x) => 1 - (1 - clamp(x, 0, 1)) ** 4;
+  const craftY = () => top - (small ? 32 : 38) + Math.sin(t * 1.1) * 3 - (1 - ease(intro)) * top;
 
   function beam() {
-    const y0 = craftY() + 7, { x, bx, by, br } = ufo, end = by + br * 0.9;
+    const y0 = craftY() + 7, { x, by } = ufo, on = ease((intro - 0.5) * 2), end = lerp(y0, by + ufo.br * 0.9, on), bx = lerp(x, ufo.bx, on), br = lerp(12, ufo.br, on);
+    if (!on) return;
     for (const [w, a] of [[1.35, 0.1], [1.08, 0.14], [0.72, 0.16]]) {
       const f = g.createLinearGradient(0, y0, 0, end);
       f.addColorStop(0, `rgba(255,221,130,${a * 2.6})`);
@@ -462,9 +530,18 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
       g.stroke();
     }
 
+    school();
     const focus = picked && nodes.has(picked) ? picked : null;
     const all = [...nodes.values()].sort((a, b) => b.r - a.r);
     const isOn = (n) => n.d.key === focus || n.d.key === hover;
+    g.lineWidth = 1.6;
+    for (const o of rings)
+      if (o.wait <= 0) {
+        g.strokeStyle = heatColor(o.h, o.l * o.l * 0.8);
+        g.beginPath();
+        g.arc(o.x, o.y, o.r + (1 - o.l) * (22 + o.r * 0.9), 0, TAU);
+        g.stroke();
+      }
     for (const n of all) bubble(n, isOn(n), focus && !isOn(n) ? 0.4 : 1);
     for (const b of born)
       if (b.wait <= 0 && b.to) {
@@ -527,8 +604,20 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
     onHover(k);
     if (!raf) draw();
   };
-  canvas.addEventListener("pointermove", (e) => setHover(at(e)));
-  canvas.addEventListener("pointerleave", () => setHover(null));
+  const touch = (e) => {
+    const r = canvas.getBoundingClientRect();
+    Object.assign(hand, { x: e.clientX - r.left, y: e.clientY - r.top, on: true });
+  };
+  canvas.addEventListener("pointermove", (e) => (touch(e), setHover(at(e))));
+  canvas.addEventListener("pointerdown", (e) => {
+    touch(e);
+    if (raf && hand.y > top) for (let i = 0; i < 2; i++) ring(hand.x, hand.y, 4, 0, i * 0.18);
+  });
+  for (const ev of ["pointerleave", "pointercancel", "pointerup"]) canvas.addEventListener(ev, (e) => {
+    if (ev === "pointerup" && e.pointerType === "mouse") return;
+    hand.on = false;
+    setHover(null);
+  });
   canvas.addEventListener("click", (e) => onPick(at(e)));
   new ResizeObserver(() => {
     size();
@@ -548,6 +637,7 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
     update,
     pick(k) {
       picked = k;
+      if (raf && nodes.has(k)) ping(nodes.get(k));
       if (still.matches || paused) settle();
     },
     hover(k) {
