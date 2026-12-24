@@ -1,7 +1,7 @@
 // Jalankan: node --test narasi-solana/test/narrative.check.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyze, discover, measure, risks, safeUrl, sourceKey, statusOf, terms, themeOf, toCoin } from "../engine/narrative.js";
+import { analyze, discover, measure, risks, safeUrl, sourceKey, statusOf, terms, themeOf, toCoin, watchlist, followPicks, pickTally } from "../engine/narrative.js";
 
 const NOW = 1_797_958_000_000, MIN = 60_000;
 let k = 0;
@@ -102,4 +102,26 @@ test("toCoin dan risks", () => {
   const c = toCoin({ id: "a", name: "A", symbol: "A", twitter: "javascript:1", firstPool: { createdAt: "2026-12-22T16:49:47Z" }, liquidity: 900, audit: { mintAuthorityDisabled: false, devMints: 124, topHoldersPercentage: 50.8 } }, NOW);
   assert.equal(c.tw, null);
   assert.equal(risks(c).length, 4);
+});
+test("watchlist: yang aktif masuk, yang berbahaya atau tanpa narasi tidak", () => {
+  const ok = { t: NOW - 10 * MIN, up: NOW, tr5: 100, bv5: 2000, sv5: 1000, liq: 5000, mc: 1e4, h: 100, mintOff: true, frzOff: true, pc5: 5, dm: 0, top: 10 };
+  const good = coin(ok), risky = coin({ ...ok, dm: 90 });
+  const bad = [{ frzOff: false }, { mintOff: false }, { liq: 500 }, { pc5: -60 }, { top: 98 }, { tr5: 3 }, { gone: true }, { up: NOW - 9 * MIN }, { t: NOW - 9 * 60 * MIN }].map((x) => coin({ ...ok, ...x }));
+  const lone = coin(ok), all = [risky, good, ...bad, lone];
+  const home = Object.fromEntries(all.filter((c) => c !== lone).map((c) => [c.id, "k"]));
+  assert.deepEqual(watchlist(all, home, NOW).map((x) => x.c.id), [good.id, risky.id]);
+});
+test("followPicks: hasil sejam dicatat sekali, koin mati ikut dihitung", () => {
+  const a = { id: "a", s: "A", n: "A", mc: 100, up: NOW }, b = { id: "b", s: "B", n: "B", mc: 100, up: NOW };
+  let p = followPicks([], [{ c: a }, { c: b }], () => null, NOW);
+  const at = (min, ma, mb) => (p = followPicks(p, [{ c: a }], (id) => ({ mc: id === "a" ? ma : mb, up: NOW + min * MIN }), NOW + min * MIN));
+  at(30, 300, 50);
+  assert.equal(pickTally(p).n, 0);
+  at(61, 150, 10);
+  at(70, 900, 900);
+  assert.equal(p.length, 2);
+  const r = pickTally(p);
+  assert.equal(r.n, 2);
+  assert.equal(r.up, 1);
+  assert.ok(Math.abs(r.median + 0.2) < 1e-9);
 });

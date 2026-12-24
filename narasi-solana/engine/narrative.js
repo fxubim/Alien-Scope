@@ -285,3 +285,43 @@ export function risks(c) {
   if (c.liq > 0 && c.liq < 1000) r.push("Likuiditas sangat tipis");
   return r;
 }
+
+/**
+ * Koin pantauan: koin muda dari narasi yang paling aktif diperdagangkan saat ini. Bahan riset, bukan saran beli.
+ * Yang disaring keluar: pembuat masih bisa membekukan dompet atau menambah pasokan, likuiditas di bawah $1.000, pemegang terbesar menguasai 70% ke atas, atau harga sedang jatuh.
+ */
+export function watchlist(coins, home, now, max = 10) {
+  const out = [];
+  for (const c of coins) {
+    const age = now - c.t, vol = c.bv5 + c.sv5;
+    if (!home[c.id] || c.gone || !c.mc || now - c.up > 3 * MIN || age < 3 * MIN || age > 360 * MIN) continue;
+    if (c.tr5 < 20 || vol < 500 || c.liq < 1000 || c.mintOff === false || c.frzOff === false || c.top >= 70 || (c.pc5 ?? 0) <= -25) continue;
+    const buy = c.bv5 / vol;
+    const act = 0.55 * logScale(c.tr5, 10, 600) + 0.2 * logScale(c.h, 20, 2000) + 0.25 * clamp01((buy - 0.45) / 0.25);
+    out.push({ c, buy, score: Math.max(0, Math.round(100 * act) - 8 * risks(c).length) });
+  }
+  return out.sort((a, b) => b.score - a.score || b.c.tr5 - a.c.tr5).slice(0, max);
+}
+
+/** Catat koin yang baru masuk daftar dan ikuti harganya. `h1` = nilai pasar sekitar sejam setelah masuk, kalau sempat terpantau. */
+export function followPicks(picks, list, get, now) {
+  const have = new Set(picks.map((e) => e.id));
+  for (const { c } of list) if (!have.has(c.id)) picks.unshift({ id: c.id, s: c.s, n: c.n, t: now, mc0: c.mc, last: c.mc, peak: c.mc, seen: c.up, h1: null, gone: false });
+  for (const e of picks) {
+    const c = get(e.id);
+    if (!c) continue;
+    e.gone = !!c.gone;
+    if (c.gone || !c.mc || c.up <= e.seen) continue;
+    Object.assign(e, { last: c.mc, peak: Math.max(e.peak, c.mc), seen: c.up });
+    const d = c.up - e.t;
+    if (e.h1 == null && d >= 60 * MIN && d <= 90 * MIN) e.h1 = c.mc;
+  }
+  return picks.filter((e) => now - e.t < 7 * 1440 * MIN).slice(0, 300);
+}
+
+/** Rapor jujur: hanya koin yang harganya terbaca sejam setelah masuk daftar. */
+export function pickTally(picks) {
+  const ch = picks.filter((e) => e.h1 != null).map((e) => e.h1 / e.mc0 - 1).sort((a, b) => a - b);
+  const k = ch.length >> 1;
+  return { n: ch.length, up: ch.filter((x) => x > 0).length, median: ch.length ? (ch.length % 2 ? ch[k] : (ch[k - 1] + ch[k]) / 2) : null };
+}

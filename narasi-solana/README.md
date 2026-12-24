@@ -29,7 +29,13 @@ Jalankan dari folder ini, lalu buka http://localhost:4321. Tidak ada pustaka yan
 
 `kecepatan` = lonjakan peluncuran (30), trader 5 menit (30), volume dibanding rata-rata sejam (20), porsi pembelian (10), koin yang bertahan (10).
 `sinyal awal` = kecepatan × (1 − 0,7 × keramaian).
-Bobotnya pilihan aturan, belum diuji terhadap hasil pasar. Tab Riwayat sinyal mencatat hasilnya supaya bisa dinilai.
+Bobotnya pilihan aturan, belum diuji terhadap hasil pasar. Tab Riwayat mencatat hasilnya supaya bisa dinilai.
+
+## Koin pantauan
+
+Koin berumur 3 menit sampai 6 jam dari narasi mana pun, diurutkan dari yang paling aktif: jumlah trader 5 menit (55%), porsi pembelian (25%), jumlah pemegang (20%), dikurangi 8 poin per tanda risiko.
+Disaring keluar: pembuat masih bisa membekukan dompet atau menambah pasokan, likuiditas di bawah $1.000, pemegang terbesar menguasai 70% ke atas, atau harga jatuh 25% atau lebih dalam 5 menit.
+Setiap koin yang masuk dicatat, dan rapornya memakai harga sejam sesudahnya. Ini bahan riset, bukan saran beli.
 
 ## Batasan
 

@@ -94,6 +94,7 @@ h3 { font-size: 17px; font-weight: 700; margin: 26px 0 6px; }
 .coin small.risk { color: var(--bara-teks); }
 .coin .links { display: flex; gap: 14px; font-size: 13.5px; }
 .coin .links a { padding: 4px 0; }
+.to { padding: 0; font-weight: 600; color: var(--tinta); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
 .score.up-t, .coin small.up-t { color: #0b6b4b; }
 .score.down-t, .coin small.down-t { color: var(--bara-teks); }
 .note { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--garis); color: var(--tinta-2); font-size: 14px; }
@@ -110,7 +111,7 @@ h3 { font-size: 17px; font-weight: 700; margin: 26px 0 6px; }
   .sea header p { font-size: 14.5px; }
   .sea footer { left: 18px; right: 12px; gap: 10px; font-size: 12.5px; }
   .book { border: 0; }
-  nav { position: sticky; top: 0; background: var(--kertas); z-index: 2; padding: 8px 18px 0; }
+  nav { position: sticky; top: 0; background: var(--kertas); z-index: 2; gap: 15px; padding: 8px 18px 0; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
   #view { overflow: visible; padding: 0 18px 40px; min-height: 60svh; }
   .alert { margin-inline: 18px; }
 }

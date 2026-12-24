@@ -108,12 +108,13 @@ function narasi() {
   ];
 }
 
-function coinRow(c, line) {
+function coinRow(c, line, extra) {
   const rk = risks(c);
   return el("li", { className: "coin" }, pic(c),
     el("div", {},
       el("b", {}, c.n), c.s.toLowerCase() === c.n.toLowerCase() ? null : ` ${c.s}`,
       el("small", {}, line ?? `Lahir ${ago(S.now - c.t)} lalu, ${nf(c.h)} pemegang, ${nf(c.tr5)} trader dalam 5 menit`),
+      extra,
       rk.length ? el("small", { className: "risk" }, rk.join(". ") + ".") : null,
       el("span", { className: "links" }, out(`https://dexscreener.com/solana/${encodeURIComponent(c.id)}`, "Grafik"), c.tw && out(c.tw, "X"), c.web && out(c.web, "Situs"))),
     el("div", { className: "num" }, c.mc ? usd(c.mc) : "–",
@@ -154,6 +155,35 @@ const baru = () => [
   el("ul", { className: "rows" }, ...S.feed.map((c) => coinRow(c, `Lahir ${ago(S.now - c.t)} lalu${c.homeLabel ? `, masuk narasi ${c.homeLabel}` : ", belum punya narasi"}`))),
 ];
 
+function pantauan() {
+  const T = S.tally, now = new Set(S.hot.map((x) => x.c.id)), past = S.picks.filter((e) => !now.has(e.id));
+  const since = new Map(S.picks.map((e) => [e.id, e]));
+  return [
+    el("p", { className: "lead" }, "Koin baru yang paling aktif diperdagangkan dari semua narasi. Ini bahan riset, bukan saran beli."),
+    el("p", { className: "tally" }, T.n
+      ? `Rapor: ${T.up} dari ${T.n} koin lebih tinggi sejam setelah masuk daftar. Perubahan tengahnya ${pct(T.median * 100)}.`
+      : "Rapor daftar ini mulai terisi sejam setelah koin pertama masuk, selama halaman tetap terbuka."),
+    S.hot.length
+      ? el("ul", { className: "rows" }, ...S.hot.map((x) => {
+          const c = x.c, e = since.get(c.id);
+          const to = el("button", { className: "to", type: "button", onclick: () => open(x.key) }, x.label);
+          to.dataset.to = c.id;
+          return coinRow(c, `${nf(c.tr5)} trader dalam 5 menit, ${nf(x.buy * 100)}% volumenya pembelian. ${nf(c.h)} pemegang, likuiditas ${usd(c.liq)}, lahir ${ago(S.now - c.t)} lalu.`,
+            el("small", {}, "Narasi ", to, e && `. Masuk daftar ${ago(S.now - e.t)} lalu, sejak itu ${pct((e.last / e.mc0 - 1) * 100)}.`));
+        }))
+      : el("p", { className: "none" }, "Belum ada koin yang lolos saringan. Daftar terisi sendiri selama halaman terbuka."),
+    past.length ? el("h3", {}, "Pernah masuk daftar") : null,
+    past.length ? el("ul", { className: "rows" }, ...past.map((e) => {
+      const p = (e.last / e.mc0 - 1) * 100;
+      return el("li", { className: "row" },
+        el("span", { className: "name" }, out(`https://dexscreener.com/solana/${encodeURIComponent(e.id)}`, e.n)),
+        el("span", { className: `score ${p >= 0 ? "up-t" : "down-t"}` }, pct(p)),
+        el("span", { className: "why" }, `Masuk ${ago(S.now - e.t)} lalu. Dari ${usd(e.mc0)} ke ${usd(e.last)}, puncak ${pct((e.peak / e.mc0 - 1) * 100)}.${e.gone ? " Harganya tidak lagi tersedia." : S.now - e.seen > 15 * 60_000 ? ` Harga terakhir dibaca ${ago(S.now - e.seen)} lalu.` : ""}`));
+    })) : null,
+    el("p", { className: "note" }, "Tidak ditampilkan: koin yang pembuatnya masih bisa membekukan dompet atau menambah pasokan, likuiditasnya di bawah $1.000, pemegang terbesarnya menguasai 70% ke atas, atau harganya jatuh 25% ke atas dalam 5 menit. Lolos saringan bukan berarti aman. Jumlah trader bisa dipalsukan dengan bot, dan sebagian besar koin baru jatuh mendekati nol."),
+  ].filter(Boolean);
+}
+
 function riwayat() {
   const lead = el("p", { className: "lead" }, "Setiap narasi yang mencapai status Naik cepat dicatat di sini bersama koin teraktifnya, supaya kamu bisa menilai apakah sinyalnya berguna.");
   if (!S.log.length) return [lead, el("p", { className: "none" }, "Belum ada sinyal. Pencatatan mulai setelah sekitar 25 menit pemantauan.")];
@@ -188,11 +218,11 @@ function render(force) {
     scene.pick(null);
   }
   const y = view.scrollTop, had = view.contains(document.activeElement) && document.activeElement !== view ? document.activeElement : null;
-  const sel = had?.dataset.key ? `[data-key="${CSS.escape(had.dataset.key)}"]` : had?.classList.contains("back") ? ".back" : had?.getAttribute("href") ? `a[href="${CSS.escape(had.getAttribute("href"))}"]` : null;
+  const sel = had?.dataset.key ? `[data-key="${CSS.escape(had.dataset.key)}"]` : had?.classList.contains("back") ? ".back" : had?.dataset.to ? `[data-to="${CSS.escape(had.dataset.to)}"]` : had?.getAttribute("href") ? `a[href="${CSS.escape(had.getAttribute("href"))}"]` : null;
   // catat posisi lama supaya baris yang berganti peringkat terlihat bergeser, bukan melompat
   const rows = () => [...view.querySelectorAll("li > [data-key]")];
   const was = new Map(rows().map((b) => [b.dataset.key, b.offsetTop]));
-  view.replaceChildren(...(tab === "baru" ? baru() : tab === "riwayat" ? riwayat() : x ? detail(x) : narasi()));
+  view.replaceChildren(...(tab === "pantauan" ? pantauan() : tab === "baru" ? baru() : tab === "riwayat" ? riwayat() : x ? detail(x) : narasi()));
   view.scrollTop = y;
   if (was.size && !scene.still())
     for (const b of rows()) {

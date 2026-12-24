@@ -1,5 +1,5 @@
 // Pengumpul data. Jalan di Web Worker supaya tetap bekerja saat tab tidak sedang dilihat.
-import { analyze, toCoin } from "./engine/narrative.js";
+import { analyze, followPicks, pickTally, toCoin, watchlist } from "./engine/narrative.js";
 
 const JUP = "https://api.jup.ag/tokens/v2/";
 const DEXS = "https://api.dexscreener.com/";
@@ -9,6 +9,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const coins = new Map();
 const covered = new Set();
 let log = []; // riwayat sinyal
+let picks = []; // koin yang pernah masuk Koin pantauan
+const kept = new Map(); // id -> waktu masuk daftar, selama 24 jam
 let prev = new Map();
 let lastOk = 0, error = null, lastSave = 0, lastPost = 0;
 
@@ -39,12 +41,14 @@ async function load() {
   for (const c of s.coins ?? []) if (now - c.t < 24 * HOUR) coins.set(c.id, c);
   for (const m of s.covered ?? []) covered.add(m);
   log = s.log ?? [];
+  picks = s.picks ?? [];
+  for (const e of picks) if (now - e.t < 24 * HOUR) kept.set(e.id, e.t);
 }
 async function save() {
   lastSave = Date.now();
   // kolom berawalan _ hanya hasil hitungan sementara
   const plain = [...coins.values()].map((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k[0] !== "_")));
-  await kv("readwrite", (o) => o.put({ coins: plain, covered: [...covered], log }, "state"));
+  await kv("readwrite", (o) => o.put({ coins: plain, covered: [...covered], log, picks }, "state"));
 }
 
 /* ---------- jaringan ---------- */
@@ -100,7 +104,8 @@ async function seed() {
 
 const every = (c, now) => {
   if (now - c.t < 20 * MIN || c.tr5 >= 5) return MIN;
-  if (c.tr5 >= 2 || c.h >= 50) return 5 * MIN;
+  if (now - kept.get(c.id) < 90 * MIN) return 2 * MIN; // hasil sejam pertama harus terbaca, juga kalau koinnya mati
+  if (c.tr5 >= 2 || c.h >= 50 || kept.has(c.id)) return 5 * MIN;
   return 30 * MIN;
 };
 async function refresh() {
@@ -113,14 +118,14 @@ async function refresh() {
   for (const id of ids) {
     wanted.delete(id);
     // tidak dijawab: angka lamanya dinolkan supaya tidak terbaca segar, dan jangan ditanya terus
-    if (!got.has(id) && coins.has(id)) Object.assign(coins.get(id), { up: now, tr5: 0, tr1: 0, bv5: 0, sv5: 0, v1: 0 });
+    if (!got.has(id) && coins.has(id)) Object.assign(coins.get(id), { up: now, gone: true, tr5: 0, tr1: 0, bv5: 0, sv5: 0, v1: 0 });
   }
   lastOk = Date.now();
 }
 
 /* ---------- hitung dan kirim ---------- */
 function prune(now) {
-  for (const c of coins.values()) if (now - c.t > 24 * HOUR || (now - c.t > 6 * HOUR && c.tr5 < 2 && c.h < 50)) coins.delete(c.id);
+  for (const c of coins.values()) if (now - c.t > 24 * HOUR || (now - c.t > 6 * HOUR && c.tr5 < 2 && c.h < 50 && !kept.has(c.id))) coins.delete(c.id);
   const m = Math.floor(now / MIN);
   for (const x of covered) if (x < m - 180) covered.delete(x);
 }
@@ -147,6 +152,10 @@ function publish(force) {
   const { list, home } = analyze([...coins.values()], covered, now, { prev });
   prev = new Map(list.map((x) => [x.key, x.ids]));
   track(list, now);
+  const hot = watchlist(coins.values(), home, now);
+  picks = followPicks(picks, hot, (id) => coins.get(id), now);
+  kept.clear();
+  for (const e of picks) if (now - e.t < 24 * HOUR) kept.set(e.id, e.t);
   const m = Math.floor(now / MIN);
   let cov = 0;
   for (let i = 0; i < 70; i++) if (covered.has(m - i)) cov++;
@@ -161,6 +170,8 @@ function publish(force) {
   for (let i = 0; i < 5; i++) if (covered.has(m - i)) cov5++;
   postMessage({
     now, lastOk, error, cov, total: coins.size, perMin: cov5 === 5 ? recent / 5 : null, feed, log,
+    hot: hot.map(({ c, buy, score }) => ({ c: slim(c), buy, score, key: home[c.id], label: labels[home[c.id]] })),
+    picks: picks.slice(0, 60), tally: pickTally(picks),
     list: list.map(({ ids, coins: cs, ...x }) => ({ ...x, coins: cs.slice(0, 40).map(slim), home: cs.filter((c) => home[c.id] === x.key).length })),
   });
   if (now - lastSave > 20_000) save();
