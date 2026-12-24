@@ -293,7 +293,7 @@ export function risks(c) {
  * Koin pantauan: koin muda dari narasi yang paling aktif diperdagangkan saat ini. Bahan riset, bukan saran beli.
  * Yang disaring keluar: pembuat masih bisa membekukan dompet atau menambah pasokan, likuiditas di bawah $1.000, pemegang terbesar menguasai 70% ke atas, atau harga sedang jatuh.
  */
-export function watchlist(coins, home, now, max = 10) {
+export function watchlist(coins, home, now, max = 10, learned = {}) {
   const out = [];
   for (const c of coins) {
     const age = now - c.t, vol = c.bv5 + c.sv5;
@@ -301,7 +301,7 @@ export function watchlist(coins, home, now, max = 10) {
     if (c.tr5 < 20 || vol < 500 || c.liq < 1000 || c.mintOff === false || c.frzOff === false || c.top >= 70 || (c.pc5 ?? 0) <= -25) continue;
     const buy = c.bv5 / vol;
     const act = 0.55 * logScale(c.tr5, 10, 600) + 0.2 * logScale(c.h, 20, 2000) + 0.25 * clamp01((buy - 0.45) / 0.25);
-    out.push({ c, buy, score: Math.max(0, Math.round(100 * act) - 8 * risks(c).length) });
+    out.push({ c, buy, score: Math.max(0, Math.round(100 * act) - 8 * risks(c).length + bonus(c, learned)) });
   }
   return out.sort((a, b) => b.score - a.score || b.c.tr5 - a.c.tr5).slice(0, max);
 }
@@ -316,7 +316,7 @@ export function pickControl(coins, home, now, used, rand = Math.random) {
   return pool[Math.floor(rand() * pool.length)] ?? null;
 }
 
-/** Ciri koin saat masuk daftar. Belum mengubah skor: hasilnya dikumpulkan dulu, baru dinilai. */
+/** Ciri koin saat masuk daftar. Baru mengubah skor setelah hasilnya terbukti, lihat `learn`. */
 export const TRAITS = [
   { key: "org", label: "Ada pembeli organik", test: (c) => c.ob5 > 0 || c.os > 0 },
   { key: "dev", label: "Pembuatnya pernah meluluskan koin", test: (c) => c.dmg > 0 },
@@ -325,6 +325,35 @@ export const TRAITS = [
   { key: "small", label: "Nilai pasar masih di bawah $15 rb", test: (c) => c.mc < 15_000 },
   { key: "jump", label: "Sudah naik 50% dalam 5 menit", test: (c) => c.pc5 >= 50 },
 ];
+/** Poin dari ciri yang sudah terbukti: ditambah kalau koin punya ciri yang membantu, dikurangi kalau punya ciri yang merugikan. */
+const bonus = (c, learned) => TRAITS.reduce((s, x) => s + (learned[x.key] && x.test(c) ? learned[x.key] : 0), 0);
+
+export const PROOF = { n: 20, z: 2.64, points: 10 }; // z 2,64 = peluang kebetulan 5% dibagi enam ciri yang diuji bersamaan
+/** Uji peringkat Mann-Whitney: positif kalau hasil `a` cenderung lebih tinggi daripada `b`. Tahan terhadap satu koin yang naik ribuan persen. */
+export function rankZ(a, b) {
+  const all = [...a.map((v) => [v, 1]), ...b.map((v) => [v, 0])].sort((x, y) => x[0] - y[0]), n = all.length;
+  let sum = 0, ties = 0;
+  for (let i = 0; i < n; ) {
+    let j = i;
+    while (j < n && all[j][0] === all[i][0]) j++;
+    for (let k = i; k < j; k++) if (all[k][1]) sum += (i + j + 1) / 2;
+    ties += (j - i) ** 3 - (j - i);
+    i = j;
+  }
+  const sd = Math.sqrt(((a.length * b.length) / 12) * (n + 1 - ties / (n * (n - 1))));
+  return sd > 0 ? (sum - (a.length * (n + 1)) / 2) / sd : 0;
+}
+/** Ciri yang lolos bukti, dengan poinnya. Dihitung ulang terus, jadi ciri yang berhenti membantu lepas sendiri. */
+export function learn(picks) {
+  const es = picks.filter((e) => e.f && e.m?.[60] != null), out = {};
+  for (const { key } of TRAITS) {
+    const yes = es.filter((e) => e.f[key]).map((e) => e.m[60]), no = es.filter((e) => !e.f[key]).map((e) => e.m[60]);
+    if (yes.length < PROOF.n || no.length < PROOF.n) continue;
+    const z = rankZ(yes, no);
+    if (Math.abs(z) >= PROOF.z) out[key] = Math.sign(z) * PROOF.points;
+  }
+  return out;
+}
 const traitsOf = (c) => Object.fromEntries(TRAITS.map((x) => [x.key, x.test(c)]));
 
 // menit yang dicatat dan batas akhir pembacaannya
@@ -359,14 +388,14 @@ const result = (es, k = 60) => {
 };
 /** Rapor: hanya koin yang harganya benar-benar terbaca pada menit itu. */
 export function report(picks, control) {
-  const hour = picks.filter((e) => e.m?.[60] != null);
+  const hour = picks.filter((e) => e.m?.[60] != null), learned = learn(picks);
   return {
     picks: result(picks), control: result(control),
     curve: MARKS.map(([k]) => ({ k, a: result(picks, k), b: result(control, k) })),
     peak: median(hour.filter((e) => e.tp != null).map((e) => e.tp)),
     traits: TRAITS.map(({ key, label }) => {
       const es = hour.filter((e) => e.f);
-      return { label, yes: result(es.filter((e) => e.f[key])), no: result(es.filter((e) => !e.f[key])) };
+      return { label, points: learned[key] ?? 0, yes: result(es.filter((e) => e.f[key])), no: result(es.filter((e) => !e.f[key])) };
     }),
   };
 }

@@ -41,7 +41,7 @@ Disaring keluar: pembuat masih bisa membekukan dompet atau menambah pasokan, lik
 
 - Harga tiap koin yang masuk dibaca pada menit ke-5, 15, 30, dan 60, lalu digambar sebagai perubahan tengah.
 - Setiap koin masuk ditemani satu koin acak dari narasi mana pun yang sedang diperdagangkan. Kalau daftar tidak lebih baik daripada koin acak, saringannya tidak berguna.
-- Enam ciri dicatat saat koin masuk (pembeli organik, rekam jejak pembuat, jumlah pemegang, likuiditas, nilai pasar, lonjakan harga). Hasilnya ditampilkan setelah ada minimal lima koin dengan ciri itu dan lima tanpa. Ciri ini belum mengubah skor.
+- Enam ciri dicatat saat koin masuk (pembeli organik, rekam jejak pembuat, jumlah pemegang, likuiditas, nilai pasar, lonjakan harga). Hasilnya ditampilkan setelah ada minimal lima koin dengan ciri itu dan lima tanpa. Ciri menambah atau mengurangi 10 poin skor hanya kalau terbukti: minimal 20 koin di tiap sisi dan lolos uji peringkat Mann-Whitney (z 2,64, sudah memperhitungkan enam ciri yang diuji bersamaan). Buktinya dihitung ulang terus dari data 7 hari di browser itu, jadi berlaku per perangkat.
  Ini bahan riset, bukan saran beli.
 
 ## Batasan

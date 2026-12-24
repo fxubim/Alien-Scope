@@ -210,9 +210,9 @@ function rapor(r) {
     el("h3", {}, "Ciri yang membedakan hasil"),
     ready.length
       ? el("table", {}, el("caption", {}, "Perubahan tengah sejam, koin dengan ciri itu dibanding tanpa"), el("thead", {}, head("Ciri saat masuk", "Ya", "Tidak")),
-          el("tbody", {}, ...ready.map((t) => el("tr", {}, el("th", { scope: "row" }, t.label), num(t.yes), num(t.no)))))
-      : el("p", { className: "why" }, "Enam ciri sedang diuji, misalnya pembeli organik dan rekam jejak pembuat. Hasil tiap ciri tampil setelah ada minimal lima koin dengan ciri itu dan lima tanpa."),
-    ready.length ? el("p", { className: "why" }, "Selama jumlah koinnya sedikit, selisihnya bisa kebetulan. Ciri ini belum mengubah urutan daftar.") : null,
+          el("tbody", {}, ...ready.map((t) => el("tr", {}, el("th", { scope: "row" }, t.label, t.points ? el("small", { className: t.points > 0 ? "up-t" : "down-t" }, `Terbukti, ${t.points > 0 ? "+" : "−"}${Math.abs(t.points)} poin`) : el("small", {}, "Belum terbukti")), num(t.yes), num(t.no)))))
+      : el("p", { className: "why" }, "Enam ciri sedang diuji, misalnya pembeli organik dan rekam jejak pembuat. Hasil tiap ciri tampil setelah ada minimal lima koin dengan ciri itu dan lima tanpa, dan ikut menentukan skor setelah terbukti pada minimal 20 dan 20."),
+    ready.length ? el("p", { className: "why" }, "Ciri baru mengubah urutan daftar setelah terbukti: minimal 20 koin di tiap sisi dan selisihnya terlalu jelas untuk disebut kebetulan. Kalau berhenti membantu, poinnya lepas sendiri.") : null,
   ];
 }
 

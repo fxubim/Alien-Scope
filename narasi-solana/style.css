@@ -104,8 +104,8 @@ h3 { font-size: 18px; line-height: 24px; font-weight: 600; margin: 32px 0 8px; }
 .coin .links { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 13.5px; }
 .coin .links a { padding: 4px 0; }
 .to { padding: 0; font-weight: 600; color: var(--tinta); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
-.score.up-t, .coin small.up-t { color: #0b6b4b; }
-.score.down-t, .coin small.down-t { color: var(--bara-teks); }
+.score.up-t, th small.up-t, .coin small.up-t { color: #0b6b4b; }
+.score.down-t, th small.down-t, .coin small.down-t { color: var(--bara-teks); }
 .chart { display: block; width: 100%; height: auto; margin: 16px 0 8px; overflow: visible; }
 .chart text { font: 400 12px "Instrument Sans", sans-serif; fill: var(--tinta-2); }
 .chart .grid { stroke: #d7e4e0; }
@@ -122,7 +122,7 @@ th, td { padding: 8px 0 8px 12px; border-top: 1px solid var(--garis); text-align
 th { font-weight: 400; }
 thead th { border: 0; padding-block: 4px; color: var(--tinta-2); }
 th:first-child { padding-left: 0; text-align: left; }
-td small { display: block; font-size: 12px; font-weight: 400; color: var(--tinta-2); white-space: nowrap; }
+td small, th small { display: block; font-size: 12px; font-weight: 400; color: var(--tinta-2); white-space: nowrap; }
 .key { display: inline-block; width: 12px; height: 3px; margin-right: 8px; vertical-align: middle; }
 .key.pick { background: #c8452b; }
 .key.rand { background: #0f7fae; }

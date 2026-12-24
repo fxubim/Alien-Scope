@@ -1,7 +1,7 @@
 // Jalankan: node --test narasi-solana/test/narrative.check.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyze, discover, measure, risks, safeUrl, sourceKey, statusOf, terms, themeOf, toCoin, watchlist, followPicks, followLog, pickControl, report, cover as coverRun } from "../engine/narrative.js";
+import { analyze, discover, measure, risks, safeUrl, sourceKey, statusOf, terms, themeOf, toCoin, watchlist, followPicks, followLog, learn, rankZ, pickControl, report, cover as coverRun } from "../engine/narrative.js";
 
 const NOW = 1_797_958_000_000, MIN = 60_000;
 let k = 0;
@@ -154,4 +154,23 @@ test("followLog: harga koin yang hilang dari sumber data tidak dipakai", () => {
   assert.equal(e.last, 100);
   followLog([e], () => ({ mc: 50, up: 3 }));
   assert.deepEqual([e.last, e.peak], [50, 100]);
+});
+
+const outcome = (i, dev, v) => ({ id: "o" + i, t: NOW, mc0: 1, f: { dev }, m: { 60: v } });
+test("learn: ciri dipakai hanya kalau cukup data dan selisihnya jelas", () => {
+  const good = (n) => Array.from({ length: n * 2 }, (_, i) => outcome(i, i % 2 === 0, (i % 2 === 0 ? 1.5 : 0.4) + i / 1000));
+  assert.deepEqual(learn(good(19)), {});
+  assert.deepEqual(learn(good(20)), { dev: 10 });
+  assert.deepEqual(learn(good(20).map((e) => ({ ...e, f: { dev: !e.f.dev } }))), { dev: -10 });
+  // hasil sama saja di kedua sisi, walau satu koin naik 500 kali
+  const same = Array.from({ length: 80 }, (_, i) => outcome(i, i % 2 === 0, 0.5 + Math.floor(i / 2) / 100));
+  same[0].m[60] = 500;
+  assert.deepEqual(learn(same), {});
+  assert.equal(rankZ([1, 1, 1], [1, 1]), 0);
+});
+test("watchlist: poin ciri terbukti menggeser skor", () => {
+  const c = coin({ tr5: 100, bv5: 900, sv5: 100, liq: 9000, h: 100, dmg: 2 }), home = { [c.id]: "k" };
+  const s = (l) => watchlist([c], home, NOW, 10, l)[0].score;
+  assert.equal(s({ dev: 10 }) - s({}), 10);
+  assert.equal(s({ dev: -10 }) - s({}), -10);
 });

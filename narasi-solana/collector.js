@@ -1,5 +1,5 @@
 // Pengumpul data. Jalan di Web Worker supaya tetap bekerja saat tab tidak sedang dilihat.
-import { analyze, cover, followLog, followPicks, pickControl, report, toCoin, watchlist } from "./engine/narrative.js";
+import { analyze, cover, followLog, followPicks, learn, pickControl, report, toCoin, watchlist } from "./engine/narrative.js";
 
 const JUP = "https://api.jup.ag/tokens/v2/";
 const DEXS = "https://api.dexscreener.com/";
@@ -166,7 +166,7 @@ function publish(force) {
   const { list, home } = analyze([...coins.values()], covered, now, { prev });
   prev = new Map(list.map((x) => [x.key, x.ids]));
   track(list, now);
-  const hot = watchlist(coins.values(), home, now);
+  const hot = watchlist(coins.values(), home, now, 10, learn(picks));
   const get = (id) => coins.get(id), used = new Set([...picks, ...control].map((e) => e.id));
   const fresh = hot.map((x) => x.c).filter((c) => !picks.some((e) => e.id === c.id)), twins = [];
   for (const c of hot) used.add(c.c.id);
