@@ -12,7 +12,7 @@ const FAQ: [string, string][] = [
   ],
   [
     "Koin dan bursa apa saja yang dicakup?",
-    "Lebih dari 13.000 koin dari CoinGecko dan CoinLore, dengan harga dan candle dari Binance, OKX, Bitget, KuCoin, Gate dan MEXC, ditambah ratusan token DEX yang sedang ramai di Solana, Ethereum, BSC, Base, Arbitrum, Polygon, Avalanche, Optimism, TON, Sui dan Tron.",
+    "Lebih dari 10.000 koin dari CoinGecko dan CoinLore, dengan harga dan candle dari Binance, OKX, Bitget, KuCoin, Gate dan MEXC, ditambah ratusan token DEX yang sedang ramai di Solana, Ethereum, BSC, Base, Arbitrum, Polygon, Avalanche, Optimism, TON, Sui dan Tron.",
   ],
   [
     "Apa itu smart wallet di Alien Scope?",

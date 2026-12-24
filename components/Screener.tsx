@@ -152,7 +152,9 @@ export default function Screener() {
     if (!coins) return [];
     return coins.rows.map((r) => {
       const l = r.q ? live?.m[r.q] : undefined;
-      return l ? { ...r, p: l[0], c24: l[1] ?? r.c24, live: true } : { ...r, live: false };
+      // far from the robot's price: another coin with the same ticker is busier on some exchange right now
+      const same = l && l[0] / r.p < 1.5 && r.p / l[0] < 1.5;
+      return same ? { ...r, p: l[0], c24: l[1] ?? r.c24, live: true } : { ...r, live: false };
     });
   }, [coins, live]);
 

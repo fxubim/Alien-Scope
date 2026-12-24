@@ -4,7 +4,7 @@ import type { CoinRow } from "./types";
  * Tokens whose price follows something that is not a crypto project: shares, ETFs, funds, metals,
  * and wrapped or staked copies of a bigger coin. They stay in the tables but never become a signal.
  */
-const NOT_CRYPTO = /xstock|bstocks?\b|tokeni[sz]ed|robinhood token|prestocks?\b|backpack securities|private market note|\betf\b|\bst0x\b|^(ondo|backed) [^/]/i;
+const NOT_CRYPTO = /\b[abrx]stocks?\b|tokeni[sz]ed|robinhood token|prestocks?\b|backpack securities|private market note|\betf\b|\bst0x\b|^(ondo|backed) [^/]/i;
 const COPY = /\b(wrapped|staked)\b/i;
 const METALS = new Set(["XAUT", "PAXG", "XAUM", "KAU", "KAG", "XGZ", "XAGM"]);
 /** hSOL, wstETH, cbBTC, JitoSOL: small letters in front of a big coin. */

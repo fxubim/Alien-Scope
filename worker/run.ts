@@ -17,11 +17,12 @@ import { scoreCandles } from "../lib/score";
 import { fetchAllTickers, type Ticker } from "../lib/tickers";
 import { due, pickSignals, signalKey, statsOf, updateHistory } from "../lib/signals";
 import type { ActiveSignal, Analysis, CoinRow, DataFile, DexRow, FlowRow, SignalFile } from "../lib/types";
-import { fetchCoinGecko } from "./coingecko";
+import { fetchBySymbol, fetchCoinGecko } from "./coingecko";
 import { applyLore, fetchCoinLore, samePrice, type Fresh } from "./coinlore";
 import { fetchDex, gt, keepRecent } from "./dex";
 import { fetchFlow, fetchPoolPrices, type FlowState } from "./flow";
 import { changeOver, fetchKlines, LIMITS } from "./klines";
+import { fetchShares, isBitgetShare, looksLikeShare } from "./stocks";
 
 const env = (k: string, d: number) => (process.env[k] ? Number(process.env[k]) : d);
 const DIR = process.env.DATA_DIR ?? "data";
@@ -32,6 +33,7 @@ const MIN_VOL = env("MIN_VOL", 10_000);
 const KLINE_MIN_VOL = env("KLINE_MIN_VOL", 3_000);
 const MAX_KLINES = env("MAX_KLINES", 5000);
 const LORE_COUNT = env("LORE_COUNT", 12_000);
+const LOOKUPS = env("LOOKUPS", 100); // tickers looked up on CoinGecko per run
 const FLOW_TOKENS = env("FLOW_TOKENS", 36);
 const FLOW_STOP_S = env("FLOW_STOP_S", 660);
 const t0 = Date.now();
@@ -63,8 +65,18 @@ async function main() {
   mkdirSync(DIR, { recursive: true });
   const status: Record<string, unknown> = { started: new Date(t0).toISOString() };
 
-  // 1. live tickers from 6 exchanges
-  const { m: tickers, ok } = await fetchAllTickers(30_000);
+  // 1. live tickers from 6 exchanges, without Bitget's ~3000 share tokens (list kept for when Bitget fails)
+  let shareList = readRaw<string[]>("shares.json") ?? [];
+  try {
+    const now = await fetchShares();
+    if (now.length >= shareList.length * 0.5) shareList = now;
+    writeFileSync(join(DIR, "shares.json"), JSON.stringify(shareList));
+  } catch (e) {
+    log(`shares failed, using ${shareList.length} from the previous run: ${(e as Error).message}`);
+  }
+  const shares = new Set(shareList);
+  status.shares = shares.size;
+  const { m: tickers, ok } = await fetchAllTickers(30_000, (ex, base) => isBitgetShare(ex, base, shares));
   log(`tickers: ${Object.keys(tickers).length} coins from ${ok.join(",")}`);
   status.exchanges = ok;
 
@@ -85,12 +97,34 @@ async function main() {
     const got = new Set(fresh.map((r) => r.pg));
     const freshIds = new Set(fresh.map((r) => r.id));
     cgRows = [...cgRows.filter((r) => !got.has(r.pg) && !freshIds.has(r.id)), ...fresh];
+    // a coin can move to the next page while the pages are read: keep it once
+    cgRows = [...new Map(cgRows.map((r) => [r.id, r])).values()];
     for (const p of got) pageTime[p] = Date.now();
     cgOk = got.size;
     // Always move on, so one blocked page cannot freeze the rotation.
     nextPage = ((start - 1 + pages.length) % CG_PAGES) + 1;
     write("cg.json", cgRows, { nextPage, pt: pageTime }, false);
     log(`coingecko: pages ${pages[0]}..${pages.at(-1)} (${cgOk} ok), ${cgRows.length} coins cached, next page ${nextPage}`);
+  };
+
+  // 2b. exchange tickers outside those pages (WBTC, stETH, MKR...): look them up by ticker, oldest answer first
+  const prevExtra = read<CoinRow>("extra.json");
+  let extraRows: CoinRow[] = prevExtra?.rows ?? [];
+  const extraStep = async () => {
+    if (process.env.SKIP_CG) return;
+    const known = new Set(cgRows.map((r) => r.s));
+    const askedAt = { ...((prevExtra?.info?.at as Record<string, number>) ?? {}) };
+    const todo = Object.entries(tickers)
+      .filter(([s, t]) => !known.has(s) && t.qv >= KLINE_MIN_VOL && !looksLikeShare(t.ex, s, shares) && Date.now() - (askedAt[s] ?? 0) > 24 * 3_600_000)
+      .sort((a, b) => (askedAt[a[0]] ?? 0) - (askedAt[b[0]] ?? 0) || b[1].qv - a[1].qv)
+      .slice(0, LOOKUPS)
+      .map(([s]) => s);
+    const { rows: found, asked } = await fetchBySymbol(todo, log);
+    const done = new Set(asked);
+    for (const s of asked) askedAt[s] = Date.now();
+    extraRows = [...extraRows.filter((r) => !done.has(r.s)), ...found];
+    write("extra.json", extraRows, { at: askedAt }, false);
+    log(`lookup: ${asked.length} of ${todo.length} tickers asked, ${extraRows.length} coins known`);
   };
 
   // 3. CoinLore: fresh price / % change / market cap for ~12k coins every run
@@ -171,7 +205,7 @@ async function main() {
   };
 
   // All sources hit different servers: run them in parallel.
-  await Promise.all([cgStep(), loreStep(), klinesStep(), dexStep()]);
+  await Promise.all([cgStep().then(extraStep), loreStep(), klinesStep(), dexStep()]);
   status.coingecko = { rows: cgRows.length, okPages: cgOk, nextPage, errors: cgErrors.slice(0, 3) };
   status.coinlore = { rows: lore.length };
   status.klines = { wanted: cands.length, got: deep.size, failed: klineErr };
@@ -184,9 +218,24 @@ async function main() {
   const loreBySym = new Map<string, Fresh>();
   for (const f of lore) if (!loreBySym.has(f.s) || f.rk < loreBySym.get(f.s)!.rk) loreBySym.set(f.s, f);
   const bestForSym = new Map<string, CoinRow>();
+  const extraBySym = new Map<string, CoinRow>();
+  const oldPage = (pg: number) => (Date.now() - (pageTime[pg] ?? 0)) / 3_600_000 > CG_STALE_H;
+  let otherCoin = 0;
   for (const r of cgRows) {
+    // the biggest coin whose price is also the exchange's price: a ticker can belong to several coins
+    const t = tickers[r.s];
+    if (t && !oldPage(r.pg) && !samePrice(r.p, t.p)) {
+      otherCoin++;
+      continue;
+    }
     const cur = bestForSym.get(r.s);
     if (!cur || (r.mc ?? 0) > (cur.mc ?? 0)) bestForSym.set(r.s, r);
+  }
+  const cgIds = new Set(cgRows.map((r) => r.id));
+  for (const r of extraRows) {
+    if (cgIds.has(r.id)) continue;
+    const cur = extraBySym.get(r.s);
+    if (samePrice(r.p, tickers[r.s]?.p ?? 0) && (!cur || (r.mc ?? 0) > (cur.mc ?? 0))) extraBySym.set(r.s, r);
   }
 
   const now = Date.now();
@@ -198,23 +247,28 @@ async function main() {
     const { pg, ...r } = base;
     const best = bestForSym.get(r.s) === base;
 
-    const oldPage = (now - (pageTime[pg] ?? 0)) / 3_600_000 > CG_STALE_H;
+    const old = oldPage(pg);
     // newer market numbers from CoinLore (same id, or same symbol for the biggest coin with it), if they agree
     const f = loreById.get(r.id) ?? loreByName.get(key(r.s, r.n)) ?? (best ? loreBySym.get(r.s) : undefined);
-    const fresh = !!f && !usedLore.has(f.nameid) && applyLore(r, f, oldPage);
+    const fresh = !!f && !usedLore.has(f.nameid) && applyLore(r, f, old);
     if (fresh) {
       usedLore.add(f.nameid);
       freshened++;
     }
 
     // no fresh source for this coin's % changes: show "-" rather than day-old numbers
-    if (!fresh && oldPage) Object.assign(r, { c1: null, c24: null, c7: null });
+    if (!fresh && old) Object.assign(r, { c1: null, c24: null, c7: null });
     // sparkline signals: need real volume and a recent CoinGecko page
-    if (r.src === "s" && ((r.v ?? 0) < MIN_VOL || oldPage))
+    if (r.src === "s" && ((r.v ?? 0) < MIN_VOL || old))
       Object.assign(r, { src: "-", sc: 0, sig: null, why: ["data"], rsi: null });
 
     if (best && tickers[r.s]) {
+      const t = tickers[r.s];
       r.q = r.s;
+      r.ex = t.ex;
+      if (r.mc) r.mc = Math.round((r.mc * t.p) / r.p);
+      r.p = Number(t.p.toPrecision(6));
+      if (t.c24 != null) r.c24 = r2(t.c24);
       used.add(r.s);
       const a = deep.get(r.s);
       if (a) {
@@ -228,18 +282,22 @@ async function main() {
   for (const [sym, t] of Object.entries(tickers)) {
     if (used.has(sym) || t.qv < 1_000) continue;
     const a = deep.get(sym);
-    const f = loreBySym.get(sym);
+    const x = extraBySym.get(sym);
+    if (!x && looksLikeShare(t.ex, sym, shares)) continue;
+    const f = x ? undefined : loreBySym.get(sym);
     const known = f && !usedLore.has(f.nameid) && samePrice(f.p, t.p) ? f : undefined;
     rows.push({
-      id: `x:${sym}`,
+      id: x?.id ?? `x:${sym}`,
       s: sym,
-      n: known?.n || sym,
+      n: x?.n ?? (known?.n || sym),
+      img: x?.img,
+      rk: x?.rk,
       p: Number(t.p.toPrecision(6)),
-      c1: a?.c1 ?? r2(known?.c1),
+      c1: a?.c1 ?? x?.c1 ?? r2(known?.c1),
       c24: r2(t.c24),
-      c7: a?.c7 ?? r2(known?.c7),
-      v: Math.round(t.qv),
-      mc: known?.mc ?? null,
+      c7: a?.c7 ?? x?.c7 ?? r2(known?.c7),
+      v: Math.max(Math.round(t.qv), x?.v ?? 0),
+      mc: (x?.mc ? Math.round((x.mc * t.p) / x.p) : known?.mc) ?? null,
       q: sym,
       ex: a?.ex ?? t.ex,
       src: a && a.sig !== null ? "k" : "-",
@@ -256,7 +314,7 @@ async function main() {
   if (shrunk(rows.length, prevCoins)) log(`coins: only ${rows.length} rows, keeping previous file`);
   else write("coins.json", rows, { exchanges: ok, ...counts });
   log(`coins: ${rows.length} rows (${counts.k} from 1h candles, ${counts.s} from 7d sparkline, ${freshened} freshened by CoinLore)`);
-  status.coins = { rows: rows.length, ...counts };
+  status.coins = { rows: rows.length, ...counts, otherCoin, lookedUp: extraBySym.size, unnamed: rows.filter((r) => r.id.startsWith("x:")).length };
 
   // 7. buy signals, and the result of the ones given 24h ago
   const coinById = new Map(rows.map((r) => [r.id, r]));

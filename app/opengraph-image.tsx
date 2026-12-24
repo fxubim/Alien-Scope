@@ -14,7 +14,7 @@ export default function Image() {
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", padding: 80, background: "radial-gradient(circle at 80% 10%, #1a2e05 0%, #07080b 55%)", color: "#f4f4f5" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 20, fontSize: 40, color: "#a3e635", fontWeight: 700 }}>👽 Alien Scope</div>
         <div style={{ display: "flex", fontSize: 76, fontWeight: 800, marginTop: 20, lineHeight: 1.05 }}>Crypto Screener Live</div>
-        <div style={{ display: "flex", fontSize: 34, color: "#a1a1aa", marginTop: 20 }}>13.000+ koin · 6 bursa · DEX 11 chain · update tiap 15 menit</div>
+        <div style={{ display: "flex", fontSize: 34, color: "#a1a1aa", marginTop: 20 }}>10.000+ koin · 6 bursa · DEX 11 chain · update tiap 15 menit</div>
         <div style={{ display: "flex", gap: 16, marginTop: 44 }}>
           {chip("Strong Buy", "#10b981", "#000")}
           {chip("Buy", "#064e3b", "#6ee7b7")}
