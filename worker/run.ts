@@ -18,7 +18,7 @@ import { fetchAllTickers, type Ticker } from "../lib/tickers";
 import { due, pickSignals, statsOf, updateHistory } from "../lib/signals";
 import type { ActiveSignal, Analysis, CoinRow, DataFile, DexRow, FlowRow, SignalFile } from "../lib/types";
 import { fetchCoinGecko } from "./coingecko";
-import { fetchCoinLore, type Fresh } from "./coinlore";
+import { applyLore, fetchCoinLore, samePrice, type Fresh } from "./coinlore";
 import { fetchDex, gt, keepRecent } from "./dex";
 import { fetchFlow, fetchPoolPrices, type FlowState } from "./flow";
 import { changeOver, fetchKlines, LIMITS } from "./klines";
@@ -198,22 +198,19 @@ async function main() {
     const { pg, ...r } = base;
     const best = bestForSym.get(r.s) === base;
 
-    // fresh market numbers from CoinLore (same id, or same symbol for the biggest coin with it)
+    const oldPage = (now - (pageTime[pg] ?? 0)) / 3_600_000 > CG_STALE_H;
+    // newer market numbers from CoinLore (same id, or same symbol for the biggest coin with it), if they agree
     const f = loreById.get(r.id) ?? loreByName.get(key(r.s, r.n)) ?? (best ? loreBySym.get(r.s) : undefined);
-    if (f && !usedLore.has(f.nameid)) {
+    const fresh = !!f && !usedLore.has(f.nameid) && applyLore(r, f, oldPage);
+    if (fresh) {
       usedLore.add(f.nameid);
-      Object.assign(r, { p: f.p, c1: r2(f.c1), c24: r2(f.c24), c7: r2(f.c7) });
-      if (f.mc) r.mc = f.mc;
-      if (f.rk) r.rk = f.rk;
-      if (f.v != null) r.v = f.v;
       freshened++;
     }
 
-    // sparkline signals: need real volume and a recent CoinGecko page
-    const pageAgeH = (now - (pageTime[pg] ?? 0)) / 3_600_000;
     // no fresh source for this coin's % changes: show "-" rather than day-old numbers
-    if (!f && pageAgeH > CG_STALE_H) Object.assign(r, { c1: null, c24: null, c7: null });
-    if (r.src === "s" && ((r.v ?? 0) < MIN_VOL || pageAgeH > CG_STALE_H))
+    if (!fresh && oldPage) Object.assign(r, { c1: null, c24: null, c7: null });
+    // sparkline signals: need real volume and a recent CoinGecko page
+    if (r.src === "s" && ((r.v ?? 0) < MIN_VOL || oldPage))
       Object.assign(r, { src: "-", sc: 0, sig: null, why: ["data"], rsi: null });
 
     if (best && tickers[r.s]) {
@@ -232,12 +229,11 @@ async function main() {
     if (used.has(sym) || t.qv < 1_000) continue;
     const a = deep.get(sym);
     const f = loreBySym.get(sym);
-    const known = f && !usedLore.has(f.nameid) ? f : undefined;
+    const known = f && !usedLore.has(f.nameid) && samePrice(f.p, t.p) ? f : undefined;
     rows.push({
       id: `x:${sym}`,
       s: sym,
       n: known?.n || sym,
-      rk: known?.rk || undefined,
       p: Number(t.p.toPrecision(6)),
       c1: a?.c1 ?? r2(known?.c1),
       c24: r2(t.c24),

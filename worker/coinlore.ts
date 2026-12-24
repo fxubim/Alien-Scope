@@ -1,4 +1,5 @@
 import { getJson, pool } from "../lib/http";
+import type { CoinRow } from "../lib/types";
 
 /** Fresh market numbers for one coin from CoinLore (keyless, 100 coins per call). */
 export interface Fresh {
@@ -18,6 +19,25 @@ const num = (x: unknown) => {
   const v = Number(x);
   return x == null || x === "" || !Number.isFinite(v) ? null : v;
 };
+
+const r2 = (x: number | null) => (x == null ? null : Math.round(x * 100) / 100);
+
+/** Two sources more than 1.5 times apart are not showing the same coin, or one of them is broken. */
+export const samePrice = (a: number, b: number) => a > 0 && b > 0 && Math.max(a, b) / Math.min(a, b) <= 1.5;
+
+/**
+ * Update a CoinGecko row with newer CoinLore numbers. CoinLore often has another coin with the same ticker,
+ * or loses a coin's markets (Dogecoin: rank 3765, volume 0), so it is used only when both agree on the price and
+ * CoinLore sees at least a fifth of the volume. Rank and supply always stay CoinGecko's, and so does volume
+ * unless that page is old. Returns whether the row was updated.
+ */
+export function applyLore(r: CoinRow, f: Fresh, oldPage: boolean): boolean {
+  if (!samePrice(r.p, f.p) || (f.v ?? 0) < (r.v ?? 0) / 5) return false;
+  const mc = r.mc ? Math.round((r.mc * f.p) / r.p) : f.mc;
+  Object.assign(r, { p: f.p, c1: r2(f.c1), c24: r2(f.c24), c7: r2(f.c7), mc });
+  if (f.v != null && (oldPage || r.v == null)) r.v = f.v;
+  return true;
+}
 
 /**
  * Price, % 1h/24h/7d, market cap and volume for the top `count` coins. Runs every robot
