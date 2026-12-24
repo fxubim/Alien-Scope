@@ -10,7 +10,7 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 const nf = (x, d = 0) => x.toLocaleString("id-ID", { maximumFractionDigits: d });
-const usd = (x) => (x >= 1e6 ? `$${nf(x / 1e6, 1)} jt` : x >= 1e3 ? `$${nf(x / 1e3, x < 1e4 ? 1 : 0)} rb` : `$${nf(x)}`);
+const usd = (x) => (x >= 1e9 ? `$${nf(x / 1e9, 1)} M` : x >= 1e6 ? `$${nf(x / 1e6, 1)} jt` : x >= 1e3 ? `$${nf(x / 1e3, x < 1e4 ? 1 : 0)} rb` : `$${nf(x)}`);
 const pct = (x, d = 0) => Math.abs(x) < 0.5 * 10 ** -d ? "0%" : `${x > 0 ? "+" : ""}${nf(x, d)}%`;
 const ago = (ms) => {
   const s = Math.max(0, ms / 1000);
@@ -55,11 +55,16 @@ function summary(x) {
   return p.length ? p.join(", ") + "." : `${x.size} koin, belum ada gerakan baru.`;
 }
 
+const good = new Set(), bad = new Map(); // alamat gambar yang sudah pernah berhasil atau gagal
 function pic(c, cls = "ic") {
   const letter = () => el("span", { className: cls, "aria-hidden": "true" }, [...c.s.replace("$", "")][0] ?? "?");
-  if (!c.ic) return letter();
-  const im = el("img", { className: cls, alt: "", loading: "lazy", referrerPolicy: "no-referrer" });
-  im.onerror = () => im.replaceWith(letter());
+  if (!c.ic || Date.now() - bad.get(c.ic) < 120_000) return letter();
+  const im = el("img", { className: cls, alt: "", loading: good.has(c.ic) ? "eager" : "lazy", decoding: "sync", referrerPolicy: "no-referrer" });
+  im.onload = () => good.add(c.ic);
+  im.onerror = () => {
+    bad.set(c.ic, Date.now());
+    im.replaceWith(letter());
+  };
   im.src = c.ic;
   return im;
 }
@@ -116,7 +121,7 @@ function coinRow(c, line, extra) {
       el("small", {}, line ?? `Lahir ${ago(S.now - c.t)} lalu, ${nf(c.h)} pemegang, ${nf(c.tr5)} trader dalam 5 menit`),
       extra,
       rk.length ? el("small", { className: "risk" }, rk.join(". ") + ".") : null,
-      el("span", { className: "links" }, out(`https://dexscreener.com/solana/${encodeURIComponent(c.id)}`, "Grafik"), c.tw && out(c.tw, "X"), c.web && out(c.web, "Situs"))),
+      el("span", { className: "links" }, out(`https://dexscreener.com/solana/${encodeURIComponent(c.id)}`, "Grafik"), out(`https://rugcheck.xyz/tokens/${encodeURIComponent(c.id)}`, "Cek keamanan"), c.tw && out(c.tw, "X"), c.web && out(c.web, "Situs"))),
     el("div", { className: "num" }, c.mc ? usd(c.mc) : "–",
       c.pc5 != null && el("small", { className: c.pc5 >= 0 ? "up-t" : "down-t" }, `${pct(c.pc5, 1)} / 5 mnt`)));
 }

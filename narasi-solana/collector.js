@@ -1,5 +1,5 @@
 // Pengumpul data. Jalan di Web Worker supaya tetap bekerja saat tab tidak sedang dilihat.
-import { analyze, followPicks, pickTally, toCoin, watchlist } from "./engine/narrative.js";
+import { analyze, cover, followLog, followPicks, pickTally, toCoin, watchlist } from "./engine/narrative.js";
 
 const JUP = "https://api.jup.ag/tokens/v2/";
 const DEXS = "https://api.dexscreener.com/";
@@ -12,6 +12,7 @@ let log = []; // riwayat sinyal
 let picks = []; // koin yang pernah masuk Koin pantauan
 const kept = new Map(); // id -> waktu masuk daftar, selama 24 jam
 let prev = new Map();
+let run = null; // rentang pantauan yang sedang bersambung
 let lastOk = 0, error = null, lastSave = 0, lastPost = 0;
 
 /* ---------- simpan di perangkat ---------- */
@@ -42,7 +43,12 @@ async function load() {
   for (const m of s.covered ?? []) covered.add(m);
   log = s.log ?? [];
   picks = s.picks ?? [];
-  for (const e of picks) if (now - e.t < 24 * HOUR) kept.set(e.id, e.t);
+  keep(now);
+}
+/** Koin yang hasilnya sedang dicatat tidak boleh dibuang dan harganya terus dibaca. */
+function keep(now) {
+  kept.clear();
+  for (const e of [...log, ...picks]) if (now - e.t < 24 * HOUR) kept.set(e.id, Math.max(e.t, kept.get(e.id) ?? 0));
 }
 async function save() {
   lastSave = Date.now();
@@ -89,9 +95,8 @@ async function pollRecent() {
   const got = take(await jup("recent"));
   if (!got.length) return;
   lastOk = Date.now();
-  // daftar ini berurutan tanpa celah, jadi seluruh rentangnya terpantau
-  const from = Math.ceil(Math.min(...got.map((c) => c.t)) / MIN), to = Math.floor(Date.now() / MIN);
-  for (let m = Math.max(from, to - 10); m <= to; m++) covered.add(m);
+  const ts = got.map((c) => c.t);
+  run = cover(covered, run, Math.min(...ts), Math.max(...ts), lastOk);
 }
 
 const wanted = new Set();
@@ -114,18 +119,18 @@ async function refresh() {
   const due = [...coins.values()].map((c) => [c.id, (now - c.up) / every(c, now)]).filter((x) => x[1] >= 1).sort((a, b) => b[1] - a[1]);
   ids.push(...due.slice(0, 100 - ids.length).map((x) => x[0]));
   if (!ids.length) return;
+  for (const id of ids) wanted.delete(id); // sebelum bertanya, supaya satu alamat yang ditolak tidak mengulang selamanya
   const got = new Set(take(await jup("search?query=" + ids.join(","))).map((c) => c.id));
   for (const id of ids) {
-    wanted.delete(id);
     // tidak dijawab: angka lamanya dinolkan supaya tidak terbaca segar, dan jangan ditanya terus
-    if (!got.has(id) && coins.has(id)) Object.assign(coins.get(id), { up: now, gone: true, tr5: 0, tr1: 0, bv5: 0, sv5: 0, v1: 0 });
+    if (!got.has(id) && now - coins.get(id)?.t < 24 * HOUR) Object.assign(coins.get(id), { up: now, gone: true, tr5: 0, tr1: 0, bv5: 0, sv5: 0, v1: 0 });
   }
   lastOk = Date.now();
 }
 
 /* ---------- hitung dan kirim ---------- */
 function prune(now) {
-  for (const c of coins.values()) if (now - c.t > 24 * HOUR || (now - c.t > 6 * HOUR && c.tr5 < 2 && c.h < 50 && !kept.has(c.id))) coins.delete(c.id);
+  for (const c of coins.values()) if (now - c.t > 24 * HOUR || (now - c.t > 3 * HOUR && c.tr5 < 2 && c.h < 50 && !kept.has(c.id))) coins.delete(c.id);
   const m = Math.floor(now / MIN);
   for (const x of covered) if (x < m - 180) covered.delete(x);
 }
@@ -137,12 +142,15 @@ function track(list, now) {
     if (!c?.mc) continue;
     log.unshift({ key: x.key, label: x.label, t: now, heat: x.heat, tr1: x.tr1, id: c.id, s: c.s, mc0: c.mc, peak: c.mc, last: c.mc, seen: now });
   }
-  for (const e of log) {
-    const c = coins.get(e.id);
-    if (c && c.up > e.seen && c.mc) Object.assign(e, { last: c.mc, peak: Math.max(e.peak, c.mc), seen: c.up });
-  }
+  followLog(log, (id) => coins.get(id));
   log = log.filter((e) => now - e.t < 7 * 24 * HOUR).slice(0, 200);
 }
+// Tab kedua cukup menonton hasil tab pertama, supaya data tidak saling menimpa dan sumber data tidak dipanggil dua kali.
+const air = "BroadcastChannel" in self ? new BroadcastChannel("alien-call") : null;
+const send = (m) => {
+  postMessage(m);
+  air?.postMessage(m);
+};
 const slim = ({ _w, _th, _src, ...c }) => c;
 function publish(force) {
   const now = Date.now();
@@ -154,8 +162,7 @@ function publish(force) {
   track(list, now);
   const hot = watchlist(coins.values(), home, now);
   picks = followPicks(picks, hot, (id) => coins.get(id), now);
-  kept.clear();
-  for (const e of picks) if (now - e.t < 24 * HOUR) kept.set(e.id, e.t);
+  keep(now);
   const m = Math.floor(now / MIN);
   let cov = 0;
   for (let i = 0; i < 70; i++) if (covered.has(m - i)) cov++;
@@ -167,8 +174,8 @@ function publish(force) {
   let recent = 0;
   for (const c of coins.values()) if (now - c.t < 5 * MIN) recent++;
   let cov5 = 0;
-  for (let i = 0; i < 5; i++) if (covered.has(m - i)) cov5++;
-  postMessage({
+  for (let i = 1; i < 6; i++) if (covered.has(m - i)) cov5++;
+  send({
     now, lastOk, error, cov, total: coins.size, perMin: cov5 === 5 ? recent / 5 : null, feed, log,
     hot: hot.map(({ c, buy, score }) => ({ c: slim(c), buy, score, key: home[c.id], label: labels[home[c.id]] })),
     picks: picks.slice(0, 60), tally: pickTally(picks),
@@ -190,8 +197,16 @@ const loop = async (fn, ms, first = 0) => {
     await sleep(ms);
   }
 };
-await load();
-if (coins.size) publish(true);
-loop(pollRecent, 13_000);
-loop(seed, 5 * MIN, 100);
-loop(refresh, 3500, 1500);
+async function lead() {
+  if (air) air.onmessage = null;
+  await load();
+  if (coins.size) publish(true);
+  loop(pollRecent, 11_000);
+  loop(seed, 5 * MIN, 100);
+  loop(refresh, 3500, 1500);
+  await new Promise(() => {}); // pegang kunci sampai tab ditutup
+}
+if (navigator.locks && air) {
+  air.onmessage = (e) => postMessage(e.data);
+  navigator.locks.request("alien-call", lead);
+} else lead();

@@ -1,7 +1,7 @@
 // Jalankan: node --test narasi-solana/test/narrative.check.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyze, discover, measure, risks, safeUrl, sourceKey, statusOf, terms, themeOf, toCoin, watchlist, followPicks, pickTally } from "../engine/narrative.js";
+import { analyze, discover, measure, risks, safeUrl, sourceKey, statusOf, terms, themeOf, toCoin, watchlist, followPicks, followLog, pickTally, cover as coverRun } from "../engine/narrative.js";
 
 const NOW = 1_797_958_000_000, MIN = 60_000;
 let k = 0;
@@ -124,4 +124,20 @@ test("followPicks: hasil sejam dicatat sekali, koin mati ikut dihitung", () => {
   assert.equal(r.n, 2);
   assert.equal(r.up, 1);
   assert.ok(Math.abs(r.median + 0.2) < 1e-9);
+});
+test("cover: celah antar jawaban tidak dianggap terpantau", () => {
+  const set = new Set(), m = Math.floor(NOW / MIN), at = (x) => (m + x) * MIN;
+  let run = coverRun(set, null, at(-0.4), at(0.1), at(0.1));
+  assert.deepEqual([...set], [m]);
+  run = coverRun(set, run, at(0), at(1.2), at(1.2)); // bersambung
+  assert.ok(set.has(m + 1));
+  run = coverRun(set, run, at(3.6), at(4.1), at(4.1)); // terputus lebih dari dua menit
+  assert.deepEqual([set.has(m + 2), set.has(m + 3), set.has(m + 4)], [false, false, true]);
+});
+test("followLog: harga koin yang hilang dari sumber data tidak dipakai", () => {
+  const e = { id: "a", last: 100, peak: 100, seen: 1 };
+  followLog([e], () => ({ mc: 500, up: 2, gone: true }));
+  assert.equal(e.last, 100);
+  followLog([e], () => ({ mc: 50, up: 3 }));
+  assert.deepEqual([e.last, e.peak], [50, 100]);
 });

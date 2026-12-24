@@ -319,6 +319,26 @@ export function followPicks(picks, list, get, now) {
   return picks.filter((e) => now - e.t < 7 * 1440 * MIN).slice(0, 300);
 }
 
+/** Riwayat sinyal: harga terbaru dan puncaknya. Harga dari koin yang tidak lagi dijawab sumber data tidak dipakai. */
+export function followLog(log, get) {
+  for (const e of log) {
+    const c = get(e.id);
+    if (c && !c.gone && c.mc && c.up > e.seen) Object.assign(e, { last: c.mc, peak: Math.max(e.peak, c.mc), seen: c.up });
+  }
+}
+
+/**
+ * Menit yang benar-benar terpantau. Daftar koin baru hanya memuat kira-kira setengah menit terakhir, jadi pantauan
+ * baru dianggap bersambung kalau koin tertua di jawaban ini sudah terlihat di jawaban sebelumnya.
+ */
+export function cover(covered, run, oldest, newest, now) {
+  if (!run || oldest > run.newest) run = { start: oldest, newest };
+  else run.newest = Math.max(run.newest, newest);
+  const to = Math.floor(now / MIN);
+  for (let m = Math.max(Math.ceil(run.start / MIN), to - 10); m <= to; m++) covered.add(m);
+  return run;
+}
+
 /** Rapor jujur: hanya koin yang harganya terbaca sejam setelah masuk daftar. */
 export function pickTally(picks) {
   const ch = picks.filter((e) => e.h1 != null).map((e) => e.h1 / e.mc0 - 1).sort((a, b) => a - b);

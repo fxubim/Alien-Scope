@@ -92,7 +92,7 @@ h3 { font-size: 17px; font-weight: 700; margin: 26px 0 6px; }
 .coin small { font-size: 13.5px; color: var(--tinta-2); display: block; }
 .coin .num small { font-weight: 400; }
 .coin small.risk { color: var(--bara-teks); }
-.coin .links { display: flex; gap: 14px; font-size: 13.5px; }
+.coin .links { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 13.5px; }
 .coin .links a { padding: 4px 0; }
 .to { padding: 0; font-weight: 600; color: var(--tinta); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
 .score.up-t, .coin small.up-t { color: #0b6b4b; }

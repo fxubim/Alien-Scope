@@ -153,7 +153,9 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
   }
   /** Tanpa gerak: langsung ke susunan akhir. */
   function settle() {
+    const t0 = t;
     for (let i = 0; i < 240; i++) step(1 / 30);
+    t = t0; // waktu tidak maju, supaya isi gelembung tidak melompat tiap data baru
     fizz.length = 0;
     draw();
   }
@@ -546,7 +548,7 @@ export function createScene(canvas, waterCanvas, { onPick, onHover }) {
     update,
     pick(k) {
       picked = k;
-      if (!raf) settle();
+      if (still.matches || paused) settle();
     },
     hover(k) {
       hover = k;

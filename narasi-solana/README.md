@@ -40,6 +40,7 @@ Setiap koin yang masuk dicatat, dan rapornya memakai harga sejam sesudahnya. Ini
 ## Batasan
 
 - Data hanya terkumpul selama halaman terbuka (tab boleh di belakang) dan disimpan di browser itu saja.
+- Kalau situs dibuka di dua tab, hanya tab pertama yang mengumpulkan data. Tab lain menampilkan hasil yang sama.
 - Lonjakan peluncuran baru bisa dihitung setelah sekitar 25 menit pemantauan.
 - Isi unggahan X tidak dibaca, hanya tautan yang dipasang pembuat koin.
 
