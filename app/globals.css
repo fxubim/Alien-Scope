@@ -2,18 +2,19 @@
 
 /* Design tokens: use these names (bg-surface, text-up, border-line...) instead of raw colors. */
 @theme {
-  --font-sans: var(--font-ui-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 
-  --color-canvas: #07080b; /* page background */
-  --color-surface: #0e1014; /* cards, table header */
-  --color-surface-2: #15181e; /* hover, inputs */
-  --color-line: #22262e; /* borders */
-  --color-line-strong: #343a45;
-  --color-ink: #f4f4f5; /* primary text */
-  --color-ink-2: #c4c4cc; /* secondary text */
-  --color-muted: #8a8a96; /* hints */
-  --color-brand: #b4dc6e; /* Alien Scope green, softened from neon lime */
+  --color-canvas: #0b1120; /* page background (deep slate) */
+  --color-surface: #111a2c; /* cards, table header */
+  --color-surface-2: #1a2538; /* hover, inputs */
+  --color-line: #223047; /* borders */
+  --color-line-strong: #334155;
+  --color-ink: #f8fafc; /* primary text */
+  --color-ink-2: #cbd5e1; /* secondary text */
+  --color-muted: #94a3b8; /* hints, 4.5:1 on canvas */
+  --color-brand: #f59e0b; /* action accent: active tab, focus, links */
+  --color-alien: #b4dc6e; /* logo green */
   --color-up: #16c784; /* price up / buy (exchange green) */
   --color-down: #ea3943; /* price down / sell (exchange red) */
   --color-warn: #fbbf24;
@@ -29,7 +30,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 ::selection {
-  background: rgb(180 220 110 / 0.3);
+  background: rgb(245 158 11 / 0.3);
 }
 /* every figure (prices, %, volumes) in the mono face so columns line up like a terminal */
 .tabular-nums {

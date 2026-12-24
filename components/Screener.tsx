@@ -267,7 +267,7 @@ export default function Screener() {
             key={sigKey(s)}
             onClick={() => toggleSig(s)}
             aria-pressed={sigs.has(sigKey(s))}
-            className={`rounded-md border px-2 py-1 text-left text-xs transition-colors ${sigs.has(sigKey(s)) ? "border-brand bg-surface-2" : "border-line bg-surface hover:border-line-strong"}`}
+            className={`min-h-10 cursor-pointer rounded-md border px-2 py-1 text-left text-xs transition-colors duration-200 sm:min-h-0 ${sigs.has(sigKey(s)) ? "border-brand bg-surface-2" : "border-line bg-surface hover:border-line-strong"}`}
           >
             <SignalBadge s={s} />
             <span className="ml-1.5 font-mono tabular-nums text-ink-2">{(counts[sigKey(s)] ?? 0).toLocaleString("id-ID")}</span>
@@ -596,8 +596,8 @@ function DexRowView({ r, open, onToggle }: { r: DexRow; open: boolean; onToggle:
             <span className="font-semibold text-ink">{r.s}</span>
             <span className="max-w-40 truncate text-xs text-muted">{r.n}</span>
             {r.risk.length > 0 && (
-              <span title={r.risk.map((k) => RISK_TEXT[k]).join(", ")} className="text-warn">
-                ⚠
+              <span title={r.risk.map((k) => RISK_TEXT[k]).join(", ")} aria-label={`Berisiko: ${r.risk.map((k) => RISK_TEXT[k]).join(", ")}`} role="img" className="text-warn">
+                <svg viewBox="0 0 20 20" aria-hidden className="h-3.5 w-3.5 fill-current"><path d="M10 2 1 18h18L10 2Zm-1 6h2v5H9V8Zm0 6h2v2H9v-2Z" /></svg>
               </span>
             )}
           </div>
