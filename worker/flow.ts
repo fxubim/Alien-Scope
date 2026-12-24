@@ -52,7 +52,7 @@ export async function fetchFlow(dex: DexRow[], prev: FlowState | null, max: numb
       const trades = parseTrades(d.data);
       const at = Date.now();
       const cur = state.cur[r.id] ?? 0;
-      addTrades(state.w, `${r.ch}:${r.tok}`, trades.filter((t) => t.t > cur));
+      addTrades(state.w, `${r.ch}:${r.tok}`, trades, cur);
       state.cur[r.id] = trades.reduce((m, t) => Math.max(m, t.t), cur);
       got.push({ r, trades, full: (d.data?.length ?? 0) >= PAGE_MAX, at });
     } catch (e) {

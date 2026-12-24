@@ -33,6 +33,16 @@ describe("ledger", () => {
     expect(isBot(l.w)).toBe(true);
     expect(isSmart(l.w)).toBe(false);
   });
+  it("sees a bot whose hour of trades is spread over several runs, without booking a trade twice", () => {
+    const l: Ledger = {};
+    const all = Array.from({ length: BOT_TRADES }, (_, i) => tr("w", "b", 400, 1, 50 - i * 2));
+    const cut = all[14].t;
+    addTrades(l, "A", all.slice(0, 15));
+    expect(isBot(l.w)).toBe(false);
+    addTrades(l, "A", all, cut);
+    expect(isBot(l.w)).toBe(true);
+    expect(l.w.A[0]).toBe(BOT_TRADES);
+  });
   it("prunes old positions and caps wallets", () => {
     const l: Ledger = { old: { A: [0, 0, 0, 0, now - 15 * 24 * HOUR, 1] }, one: { A: [0, 0, 0, 0, now, 1] }, two: { A: [0, 0, 0, 0, now - 1, 1], B: [0, 0, 0, 0, now - 1, 1] } };
     expect(Object.keys(pruneLedger(l, now, 1))).toEqual(["two"]);

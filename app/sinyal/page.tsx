@@ -115,7 +115,7 @@ export default async function Page() {
                     <th scope="col">Naik</th>
                     <th scope="col">Mengalahkan BTC</th>
                     <th scope="col">Median</th>
-                    <th scope="col">Harga hilang</th>
+                    <th scope="col">Tanpa hasil</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line/70">
@@ -131,7 +131,7 @@ export default async function Page() {
                   {done.map((x) => (
                     <li key={`${x.id}${x.t}`} className="flex justify-between gap-4 py-1.5">
                       <span><b className="font-medium text-ink">{x.s}</b> <span className="text-muted">{when(x.t)} WIB</span></span>
-                      <span className={`tabular-nums ${tone(change(x))}`}>{x.miss ? "harga hilang" : fmtPct(change(x))}</span>
+                      <span className={`tabular-nums ${tone(change(x))}`}>{x.miss ? "tanpa hasil" : fmtPct(change(x))}</span>
                     </li>
                   ))}
                 </ul>

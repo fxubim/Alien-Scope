@@ -53,11 +53,16 @@ export function pickPools(rows: DexRow[], max: number, perChain = Math.ceil(max 
   return [...first, ...rest].slice(0, max);
 }
 
-/** Add new trades (oldest first) to the ledger. Profit only counts for tokens we saw the wallet buy. */
-export function addTrades(ledger: Ledger, token: string, trades: Trade[]) {
+/**
+ * Add the trades newer than `after` to the ledger. Profit only counts for tokens we saw the wallet buy.
+ * Pass the older trades of the last hour too: they are not booked again, but a bot is only visible in the full hour.
+ */
+export function addTrades(ledger: Ledger, token: string, trades: Trade[], after = 0) {
   const perHour: Record<string, number> = {};
   const newest = trades.reduce((m, t) => Math.max(m, t.t), 0);
   for (const t of [...trades].sort((a, b) => a.t - b.t)) {
+    const inHour = t.t > newest - HOUR ? (perHour[t.w] = (perHour[t.w] ?? 0) + 1) : 0;
+    if (t.t <= after) continue;
     const pos = ((ledger[t.w] ??= {})[token] ??= [0, 0, 0, 0, 0, 0]);
     if (t.side === "b") {
       pos[0] += t.amt;
@@ -72,7 +77,7 @@ export function addTrades(ledger: Ledger, token: string, trades: Trade[]) {
       pos[1] -= cost;
     }
     pos[4] = Math.max(pos[4], t.t);
-    if (t.t > newest - HOUR) pos[5] = Math.max(pos[5], (perHour[t.w] = (perHour[t.w] ?? 0) + 1));
+    pos[5] = Math.max(pos[5], inHour);
   }
 }
 

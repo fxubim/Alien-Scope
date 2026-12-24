@@ -122,7 +122,7 @@ export interface SignalRow {
   p1?: number; // price ~24h later
   b1?: number; // BTC price ~24h later
   t1?: number; // when the result was taken
-  miss?: boolean; // price could not be found any more
+  miss?: boolean; // no result: the price could not be found in time
 }
 
 /** Current market numbers next to an active signal. */

@@ -24,6 +24,11 @@ it("counts a coin whose price vanished as missing, after a grace period", () => 
   expect(statsOf(h, "cex")).toMatchObject({ n: 0, miss: 1 });
 });
 
+it("does not book a price from days later as the 24h result", () => {
+  const h = updateHistory(updateHistory([], [pick], () => 10, 100, 0), [], () => 20, 100, 72 * H);
+  expect(statsOf(h, "cex")).toMatchObject({ n: 0, miss: 1 });
+});
+
 it("filters out overheated coins and one-wallet tokens", () => {
   const c = { src: "k", sig: 1, why: ["up"], v: 2e6, mc: 5e7, rsi: 60, c24: 5, c7: 10 } as CoinRow;
   expect(cexOk(c)).toBe(true);

@@ -42,7 +42,7 @@ export async function loadJson<T>(name: string): Promise<T | null> {
   }
 }
 
-export function jsonResponse(body: string | null, maxAge: number) {
+export function jsonResponse(body: string | null, maxAge: number, stale = maxAge * 5) {
   if (body === null)
     return new Response(JSON.stringify({ error: "data not ready", detail: lastError }), {
       status: 503,
@@ -51,7 +51,7 @@ export function jsonResponse(body: string | null, maxAge: number) {
   return new Response(body, {
     headers: {
       "content-type": "application/json",
-      "cache-control": `public, s-maxage=${maxAge}, stale-while-revalidate=${maxAge * 5}`,
+      "cache-control": `public, s-maxage=${maxAge}, stale-while-revalidate=${stale}`,
     },
   });
 }

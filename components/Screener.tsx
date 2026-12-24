@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { isLight, type Meta, outdated } from "@/lib/coins";
 import { ago, fmtAge, fmtPct, fmtPrice, fmtUsd } from "@/lib/format";
 import { CHAIN_LABEL, reasonText, RISK_TEXT, SIGNAL_LABEL, sigKey } from "@/lib/reasons";
 import type { CoinRow, DataFile, DexRow, Signal } from "@/lib/types";
@@ -17,6 +18,7 @@ const EX_NAME: Record<string, string> = { bn: "Binance", okx: "OKX", gate: "Gate
 const DS_CHAIN: Record<string, string> = { eth: "ethereum", polygon_pos: "polygon", avax: "avalanche", "sui-network": "sui" };
 
 const VOL_OPTS = [0, 10_000, 100_000, 1_000_000, 10_000_000];
+const FAV_KEY = "alien-scope:favorit";
 const MC_OPTS = [0, 1_000_000, 10_000_000, 100_000_000, 1_000_000_000];
 
 async function getJson<T>(url: string): Promise<T | null> {
@@ -53,14 +55,14 @@ function Pct({ x }: { x: number | null | undefined }) {
 function Th({ label, k, sort, setSort, right = true }: { label: string; k: string; sort: [string, SortDir]; setSort: (s: [string, SortDir]) => void; right?: boolean }) {
   const active = sort[0] === k;
   return (
-    <th
-      scope="col"
-      aria-sort={active ? (sort[1] === -1 ? "descending" : "ascending") : "none"}
-      onClick={() => setSort([k, active ? ((-sort[1]) as SortDir) : -1])}
-      className={`cursor-pointer select-none whitespace-nowrap px-2 py-2.5 font-medium hover:text-ink ${right ? "text-right" : "text-left"} ${active ? "text-ink" : ""}`}
-    >
-      {label}
-      {active ? (sort[1] === -1 ? " ▼" : " ▲") : ""}
+    <th scope="col" aria-sort={active ? (sort[1] === -1 ? "descending" : "ascending") : "none"} className={right ? "text-right" : "text-left"}>
+      <button
+        onClick={() => setSort([k, active ? ((-sort[1]) as SortDir) : -1])}
+        className={`w-full cursor-pointer whitespace-nowrap px-2 py-2.5 font-medium -outline-offset-2 hover:text-ink ${right ? "text-right" : "text-left"} ${active ? "text-ink" : ""}`}
+      >
+        {label}
+        {active ? (sort[1] === -1 ? " ▼" : " ▲") : ""}
+      </button>
     </th>
   );
 }
@@ -75,13 +77,35 @@ function cmp(a: unknown, b: unknown, dir: SortDir) {
   return ((a as number) - (b as number)) * dir;
 }
 
+/** How old the prices and the analysis are. Has its own clock, so the big table is not drawn again every 5 seconds. */
+function Freshness({ liveT, dataT }: { liveT?: number; dataT?: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const a = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(a);
+  }, []);
+  const lost = !!liveT && now - liveT > 3 * 60_000;
+  const stale = !!dataT && now - dataT > 45 * 60_000;
+  return (
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted">
+      <span className={`inline-flex items-center gap-1.5 ${lost ? "text-warn" : ""}`}>
+        <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${!liveT ? "bg-line-strong" : lost ? "bg-warn" : "bg-up"}`} />
+        {lost ? "Harga live terputus" : "LIVE"} <b className={`font-medium ${lost ? "text-warn" : "text-ink-2"}`}>{ago(liveT, now)}</b>
+      </span>
+      <span className={stale ? "text-warn" : ""}>
+        Analisa <b className={`font-medium ${stale ? "text-warn" : "text-ink-2"}`}>{ago(dataT, now)}</b>
+        {stale ? " · robot tertunda" : " · tiap ±15 mnt"}
+      </span>
+    </p>
+  );
+}
+
 export default function Screener() {
   const [tab, setTab] = useState<Tab>("cex");
   const [coins, setCoins] = useState<DataFile<CoinRow> | null>(null);
   const [dex, setDex] = useState<DataFile<DexRow> | null>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [err, setErr] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
 
   const [q, setQ] = useState("");
   const [sigs, setSigs] = useState<Set<string>>(new Set());
@@ -90,12 +114,16 @@ export default function Screener() {
   const [chain, setChain] = useState("all");
   const [hideRisky, setHideRisky] = useState(false);
   const [showQuiet, setShowQuiet] = useState(false);
+  const [favs, setFavs] = useState<Set<string>>(new Set());
+  const [onlyFav, setOnlyFav] = useState(false);
   const [sortCex, setSortCex] = useState<[string, SortDir]>(["mc", -1]);
   const [sortDex, setSortDex] = useState<[string, SortDir]>(["v24", -1]);
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
 
-  const metaT = useRef<number | null>(null);
+  // times of the files on screen, and whether all coins are wanted / there
+  const have = useRef<{ c: number | null; d: number | null; full: boolean }>({ c: null, d: null, full: false });
+  const wantFull = useRef(false);
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     // "/" jumps to search, like most trading terminals
@@ -109,26 +137,33 @@ export default function Screener() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const loadData = useCallback(async () => {
-    const [c, d] = await Promise.all([getJson<DataFile<CoinRow>>("/api/coins"), getJson<DataFile<DexRow>>("/api/dex")]);
-    // the robot drops null fields to keep files small; restore `sig: null` for "Data kurang"
-    if (c) {
-      for (const r of c.rows) r.sig ??= null;
-      setCoins(c);
-    }
-    if (d) {
-      for (const r of d.rows) r.sig ??= null;
-      setDex(d);
-    }
-    setErr(!c && !d);
+  // the robot drops null fields to keep files small; restore `sig: null` for "Data kurang"
+  const loadCoins = useCallback(async () => {
+    const c = await getJson<DataFile<CoinRow>>(wantFull.current ? "/api/coins?full=1" : "/api/coins");
+    const full = !!c && !isLight(c);
+    if (!c) return;
+    // never go back to an older file or from all coins to a part of them; all coins may be a few minutes older
+    const h = have.current;
+    if (h.c !== null && (full === h.full ? c.t < h.c : h.full && c.t <= h.c)) return;
+    for (const r of c.rows) r.sig ??= null;
+    have.current = { ...have.current, c: c.t, full };
+    setCoins(c);
+  }, []);
+  const loadDex = useCallback(async () => {
+    const d = await getJson<DataFile<DexRow>>("/api/dex");
+    if (!d || d.t < (have.current.d ?? 0)) return;
+    for (const r of d.rows) r.sig ??= null;
+    have.current = { ...have.current, d: d.t };
+    setDex(d);
   }, []);
   const checkMeta = useCallback(async () => {
     if (document.visibilityState !== "visible") return;
-    const m = await getJson<{ t: number }>("/api/meta");
+    const m = await getJson<Meta>("/api/meta");
     if (!m) return;
-    if (metaT.current !== null && m.t !== metaT.current) loadData();
-    metaT.current = m.t;
-  }, [loadData]);
+    const { c, d, full } = have.current;
+    await Promise.all([(outdated(c, m, "c") || (wantFull.current && !full)) && loadCoins(), outdated(d, m, "d") && loadDex()]);
+    setErr(have.current.c === null && have.current.d === null);
+  }, [loadCoins, loadDex]);
   const loadLive = useCallback(async () => {
     if (document.visibilityState !== "visible") return;
     const l = await getJson<Live>("/api/live");
@@ -136,16 +171,49 @@ export default function Screener() {
   }, []);
 
   useEffect(() => {
-    loadData();
     loadLive();
-    checkMeta();
+    Promise.all([loadCoins(), loadDex()]).then(() => {
+      setErr(have.current.c === null && have.current.d === null);
+      checkMeta();
+    });
     const a = setInterval(checkMeta, 60_000);
     const b = setInterval(loadLive, 30_000);
-    const c = setInterval(() => setNow(Date.now()), 5_000);
-    return () => [a, b, c].forEach(clearInterval);
-  }, [loadData, loadLive, checkMeta]);
+    // back to this tab: do not wait for the next round
+    const onShow = () => (checkMeta(), loadLive());
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      [a, b].forEach(clearInterval);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, [loadCoins, loadDex, loadLive, checkMeta]);
 
-  useEffect(() => setPage(0), [tab, q, sigs, minVol, minMc, chain, hideRisky, showQuiet, sortCex, sortDex]);
+  // favorites live in this browser only
+  useEffect(() => {
+    const read = () => {
+      try {
+        const x: unknown = JSON.parse(localStorage.getItem(FAV_KEY) ?? "[]");
+        if (Array.isArray(x)) setFavs(new Set(x.filter((i) => typeof i === "string")));
+      } catch {
+        // storage blocked or broken: start empty
+      }
+    };
+    read();
+    window.addEventListener("storage", read); // changed in another tab
+    return () => window.removeEventListener("storage", read);
+  }, []);
+  const toggleFav = (id: string) =>
+    setFavs((prev) => {
+      const n = new Set(prev);
+      if (!n.delete(id)) n.add(id);
+      try {
+        localStorage.setItem(FAV_KEY, JSON.stringify([...n]));
+      } catch {
+        // private mode: keeps working until the page closes
+      }
+      return n;
+    });
+
+  useEffect(() => setPage(0), [tab, q, sigs, minVol, minMc, chain, hideRisky, showQuiet, onlyFav, sortCex, sortDex]);
 
   // CEX rows with live prices laid over the robot's data
   const cexRows = useMemo(() => {
@@ -160,13 +228,21 @@ export default function Screener() {
 
   const dq = useDeferredValue(q);
   const needle = dq.trim().toLowerCase();
+  const partial = !!coins && isLight(coins);
+  const needFull = tab === "cex" && (showQuiet || !!needle || sigs.has("null") || onlyFav);
+  useEffect(() => {
+    if (!needFull) return;
+    wantFull.current = true;
+    if (partial) loadCoins();
+  }, [needFull, partial, loadCoins]);
   const sigOk = (s: Signal) => sigs.size === 0 || sigs.has(sigKey(s));
 
   const cexView = useMemo(() => {
     // Coins almost nobody trades ("Data kurang") are hidden unless asked for, searched or picked.
-    const quietOk = showQuiet || !!needle || sigs.has("null");
+    const quietOk = showQuiet || !!needle || sigs.has("null") || onlyFav;
     const out = cexRows.filter(
       (r) =>
+        (!onlyFav || favs.has(r.id)) &&
         sigOk(r.sig) &&
         (quietOk || r.sig !== null || r.why[0] === "stable") &&
         (r.v ?? 0) >= minVol &&
@@ -177,7 +253,7 @@ export default function Screener() {
     const key = k === "sig" ? (r: CoinRow) => r.sig : (r: CoinRow) => (r as unknown as Record<string, unknown>)[k];
     return out.sort((a, b) => cmp(key(a), key(b), dir));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cexRows, sigs, minVol, minMc, needle, sortCex, showQuiet]);
+  }, [cexRows, sigs, minVol, minMc, needle, sortCex, showQuiet, onlyFav, favs]);
 
   const dexView = useMemo(() => {
     if (!dex) return [];
@@ -198,15 +274,17 @@ export default function Screener() {
 
   const view = tab === "cex" ? cexView : dexView;
   const pages = Math.max(1, Math.ceil(view.length / PAGE));
+  const cur = Math.min(page, pages - 1); // fresh data can leave fewer pages
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
     for (const r of (tab === "cex" ? cexRows : dex?.rows) ?? []) c[sigKey(r.sig)] = (c[sigKey(r.sig)] ?? 0) + 1;
+    if (tab === "cex") c.null = (c.null ?? 0) + Number(coins?.info?.quiet ?? 0);
     return c;
-  }, [tab, cexRows, dex]);
+  }, [tab, cexRows, dex, coins]);
+  const total = Number(coins?.info?.total ?? coins?.rows.length ?? 0);
   const chains = useMemo(() => [...new Set(dex?.rows.map((r) => r.ch) ?? [])], [dex]);
 
   const dataT = tab === "cex" ? coins?.t : dex?.t;
-  const stale = dataT ? now - dataT > 45 * 60_000 : false;
 
   const toggleSig = (s: Signal) =>
     setSigs((prev) => {
@@ -222,19 +300,10 @@ export default function Screener() {
       <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <h1 className="text-lg font-semibold text-ink sm:text-xl">
           Screener crypto <span className="ml-1 text-sm font-normal text-muted">
-            {coins ? coins.rows.length.toLocaleString("id-ID") : "…"} koin · {dex ? dex.rows.length.toLocaleString("id-ID") : "…"} token DEX · sinyal teknikal otomatis
+            {coins ? total.toLocaleString("id-ID") : "…"} koin · {dex ? dex.rows.length.toLocaleString("id-ID") : "…"} token DEX · sinyal teknikal otomatis
           </span>
         </h1>
-        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted">
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-up" />
-            LIVE <b className="font-medium text-ink-2">{ago(live?.t, now)}</b>
-          </span>
-          <span className={stale ? "text-warn" : ""}>
-            Analisa <b className={`font-medium ${stale ? "text-warn" : "text-ink-2"}`}>{ago(dataT, now)}</b>
-            {stale ? " · robot tertunda" : " · tiap ±15 mnt"}
-          </span>
-        </p>
+        <Freshness liveT={live?.t} dataT={dataT} />
       </header>
 
       <MarketPulse rows={cexRows} onPick={(sym) => { setTab("cex"); setQ(sym); }} />
@@ -244,8 +313,8 @@ export default function Screener() {
       <div role="tablist" className="mt-4 flex gap-1 border-b border-line">
         {(
           [
-            ["cex", `Koin (${coins?.rows.length ?? 0})`],
-            ["dex", `Token DEX semua chain (${dex?.rows.length ?? 0})`],
+            ["cex", `Koin (${total.toLocaleString("id-ID")})`],
+            ["dex", `Token DEX semua chain (${(dex?.rows.length ?? 0).toLocaleString("id-ID")})`],
           ] as const
         ).map(([k, label]) => (
           <button
@@ -283,6 +352,15 @@ export default function Screener() {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        {tab === "cex" && (
+          <button
+            onClick={() => setOnlyFav(!onlyFav)}
+            aria-pressed={onlyFav}
+            className={`min-h-10 cursor-pointer rounded-md border px-3 py-1.5 transition-colors sm:min-h-0 ${onlyFav ? "border-brand bg-surface-2 text-ink" : "border-line-strong bg-surface text-ink-2 hover:text-ink"}`}
+          >
+            <span aria-hidden className="text-brand">★</span> Favorit <span className="font-mono tabular-nums">{favs.size}</span>
+          </button>
+        )}
         <div className="relative w-full sm:w-auto">
         <svg aria-hidden viewBox="0 0 20 20" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 fill-muted"><path d="M8.5 3a5.5 5.5 0 0 1 4.38 8.83l3.65 3.64-1.06 1.06-3.64-3.65A5.5 5.5 0 1 1 8.5 3Zm0 1.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" /></svg>
         <input
@@ -339,7 +417,7 @@ export default function Screener() {
             </label>
           </>
         )}
-        <span className="ml-auto text-xs text-muted">{view.length.toLocaleString("id-ID")} hasil · klik baris untuk lihat alasan</span>
+        <span className="ml-auto text-xs text-muted">{view.length.toLocaleString("id-ID")} hasil{needFull && partial ? " · memuat semua koin…" : " · klik baris untuk lihat alasan"}</span>
       </div>
 
       <div className="mt-3 max-h-[80vh] overflow-auto rounded-lg border border-line bg-canvas">
@@ -352,7 +430,7 @@ export default function Screener() {
                 <Th label="Harga" k="p" sort={sortCex} setSort={setSortCex} />
                 <Th label="1j" k="c1" sort={sortCex} setSort={setSortCex} />
                 <Th label="24j" k="c24" sort={sortCex} setSort={setSortCex} />
-                <Th label="7h" k="c7" sort={sortCex} setSort={setSortCex} />
+                <Th label="7 hari" k="c7" sort={sortCex} setSort={setSortCex} />
                 <Th label="Volume 24j" k="v" sort={sortCex} setSort={setSortCex} />
                 <Th label="Market cap" k="mc" sort={sortCex} setSort={setSortCex} />
                 <Th label="RSI" k="rsi" sort={sortCex} setSort={setSortCex} />
@@ -376,15 +454,19 @@ export default function Screener() {
           </thead>
           <tbody className="divide-y divide-line/60 [&>tr:nth-child(even)]:bg-white/[0.012]">
             {tab === "cex"
-              ? (cexView.slice(page * PAGE, page * PAGE + PAGE) as (CoinRow & { live: boolean })[]).map((r) => (
-                  <CexRow key={r.id} r={r} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} />
+              ? (cexView.slice(cur * PAGE, cur * PAGE + PAGE) as (CoinRow & { live: boolean })[]).map((r) => (
+                  <CexRow key={r.id} r={r} fav={favs.has(r.id)} onFav={() => toggleFav(r.id)} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} />
                 ))
-              : dexView.slice(page * PAGE, page * PAGE + PAGE).map((r) => <DexRowView key={r.id} r={r} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} />)}
-            {view.length === 0 && !coins && !dex && <Skeleton />}
-            {view.length === 0 && (coins || dex) && (
+              : dexView.slice(cur * PAGE, cur * PAGE + PAGE).map((r) => <DexRowView key={r.id} r={r} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} />)}
+            {view.length === 0 && !dataT && <Skeleton />}
+            {view.length === 0 && dataT && (
               <tr>
                 <td colSpan={11} className="p-8 text-center text-muted">
-                  Tidak ada yang cocok dengan filter.
+                  {needFull && partial
+                    ? "Memuat semua koin…"
+                    : tab === "cex" && onlyFav && favs.size === 0
+                      ? "Belum ada favorit. Klik bintang di samping nama koin untuk menyimpannya di sini."
+                      : "Tidak ada yang cocok dengan filter."}
                 </td>
               </tr>
             )}
@@ -393,13 +475,13 @@ export default function Screener() {
       </div>
 
       <div className="mt-3 flex items-center justify-center gap-2 text-sm">
-        <button disabled={page === 0} onClick={() => setPage(page - 1)} className="rounded-lg border border-line-strong bg-surface px-3 py-1.5 hover:border-brand disabled:opacity-30 disabled:hover:border-line-strong">
+        <button disabled={cur === 0} onClick={() => setPage(cur - 1)} className="rounded-lg border border-line-strong bg-surface px-3 py-1.5 hover:border-brand disabled:opacity-30 disabled:hover:border-line-strong">
           ← Sebelumnya
         </button>
         <span className="text-muted">
-          Halaman {page + 1} / {pages}
+          Halaman {cur + 1} / {pages}
         </span>
-        <button disabled={page + 1 >= pages} onClick={() => setPage(page + 1)} className="rounded-lg border border-line-strong bg-surface px-3 py-1.5 hover:border-brand disabled:opacity-30 disabled:hover:border-line-strong">
+        <button disabled={cur + 1 >= pages} onClick={() => setPage(cur + 1)} className="rounded-lg border border-line-strong bg-surface px-3 py-1.5 hover:border-brand disabled:opacity-30 disabled:hover:border-line-strong">
           Berikutnya →
         </button>
       </div>
@@ -431,6 +513,24 @@ function Skeleton() {
   );
 }
 
+function Cell({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
+  return (
+    <section className={`min-w-0 px-3 py-2.5 ${className}`}>
+      <h2 className="text-xs text-muted">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Mover({ r, onPick }: { r: CoinRow; onPick: (sym: string) => void }) {
+  return (
+    <button onClick={() => onPick(r.s)} title={`Cari ${r.s}`} className="flex w-full items-center justify-between gap-2 rounded px-1 text-left text-[13px] leading-6 hover:bg-surface-2">
+      <span className="truncate font-medium text-ink">{r.s}</span>
+      <Pct x={r.c24} />
+    </button>
+  );
+}
+
 /** Market overview: mood of all analysed coins + biggest movers among liquid coins. */
 function MarketPulse({ rows, onPick }: { rows: (CoinRow & { live: boolean })[]; onPick: (sym: string) => void }) {
   const m = useMemo(() => {
@@ -452,18 +552,6 @@ function MarketPulse({ rows, onPick }: { rows: (CoinRow & { live: boolean })[]; 
     );
   const pct = (n: number) => (m.total ? (n / m.total) * 100 : 0);
   const mood = m.buy > m.sell * 1.3 ? ["Lebih banyak sinyal buy", "text-up"] : m.sell > m.buy * 1.3 ? ["Lebih banyak sinyal sell", "text-down"] : ["Seimbang", "text-ink-2"];
-  const Cell = ({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) => (
-    <section className={`min-w-0 px-3 py-2.5 ${className}`}>
-      <h2 className="text-xs text-muted">{title}</h2>
-      {children}
-    </section>
-  );
-  const Mover = ({ r }: { r: CoinRow }) => (
-    <button onClick={() => onPick(r.s)} title={`Cari ${r.s}`} className="flex w-full items-center justify-between gap-2 rounded px-1 text-left text-[13px] leading-6 hover:bg-surface-2">
-      <span className="truncate font-medium text-ink">{r.s}</span>
-      <Pct x={r.c24} />
-    </button>
-  );
   return (
     <div className="mt-3 grid grid-cols-2 divide-line overflow-hidden rounded-lg border border-line bg-surface max-lg:[&>*:nth-child(-n+2)]:border-b max-lg:[&>*]:border-line lg:grid-cols-[1.3fr_1fr_1fr_1fr] lg:divide-x [&>*:nth-child(odd)]:max-lg:border-r">
       <Cell title="Sentimen sinyal" className="col-span-2 lg:col-span-1">
@@ -484,7 +572,7 @@ function MarketPulse({ rows, onPick }: { rows: (CoinRow & { live: boolean })[]; 
           r ? (
             <button key={r.s} onClick={() => onPick(r.s)} className="flex w-full items-baseline justify-between gap-2 rounded px-1 text-[13px] leading-6 hover:bg-surface-2">
               <span className="font-medium text-ink">{r.s}</span>
-              <span className="font-mono tabular-nums">
+              <span className="font-mono whitespace-nowrap tabular-nums max-sm:text-[11px]">
                 <span className="text-ink">{fmtPrice(r.p)}</span> <Pct x={r.c24} />
               </span>
             </button>
@@ -492,10 +580,10 @@ function MarketPulse({ rows, onPick }: { rows: (CoinRow & { live: boolean })[]; 
         )}
       </Cell>
       <Cell title="Top naik 24j (vol > $1jt)">
-        <div className="mt-0.5">{m.up.slice(0, 3).map((r) => <Mover key={r.id} r={r} />)}</div>
+        <div className="mt-0.5">{m.up.slice(0, 3).map((r) => <Mover key={r.id} r={r} onPick={onPick} />)}</div>
       </Cell>
       <Cell title="Top turun 24j (vol > $1jt)" className="max-lg:col-span-2">
-        <div className="mt-0.5">{m.down.slice(0, 3).map((r) => <Mover key={r.id} r={r} />)}</div>
+        <div className="mt-0.5">{m.down.slice(0, 3).map((r) => <Mover key={r.id} r={r} onPick={onPick} />)}</div>
       </Cell>
     </div>
   );
@@ -510,7 +598,7 @@ function Reasons({ why, extra }: { why: string[]; extra?: React.ReactNode }) {
   );
 }
 
-function CexRow({ r, open, onToggle }: { r: CoinRow & { live: boolean }; open: boolean; onToggle: () => void }) {
+function CexRow({ r, fav, onFav, open, onToggle }: { r: CoinRow & { live: boolean }; fav: boolean; onFav: () => void; open: boolean; onToggle: () => void }) {
   const tv = r.q && r.ex ? `https://www.tradingview.com/chart/?symbol=${TV_EX[r.ex]}:${r.q}USDT` : null;
   return (
     <>
@@ -518,6 +606,16 @@ function CexRow({ r, open, onToggle }: { r: CoinRow & { live: boolean }; open: b
         <td className="px-2 py-[5px] text-muted tabular-nums">{r.rk ?? "-"}</td>
         <td className="px-2 py-[5px]">
           <div className="flex items-center gap-2">
+            <button
+              onClick={(e) => (e.stopPropagation(), onFav())}
+              onKeyDown={(e) => e.stopPropagation()}
+              aria-pressed={fav}
+              aria-label={`Favorit ${r.s}`}
+              title={fav ? "Hapus dari favorit" : "Simpan ke favorit"}
+              className={`-my-1 -ml-1 cursor-pointer px-1 py-1 text-sm leading-none ${fav ? "text-brand" : "text-muted hover:text-brand"}`}
+            >
+              {fav ? "★" : "☆"}
+            </button>
             {r.img ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={IMG + r.img} alt="" width={20} height={20} loading="lazy" decoding="async" className="h-5 w-5 rounded-full" />
@@ -525,10 +623,10 @@ function CexRow({ r, open, onToggle }: { r: CoinRow & { live: boolean }; open: b
               <span className="flex h-5 w-5 items-center justify-center rounded-full bg-surface-2 text-[9px]">{r.s.slice(0, 2)}</span>
             )}
             <span className="font-semibold text-ink">{r.s}</span>
-            <span className="max-w-40 truncate text-xs text-muted">{r.n}</span>
+            <span className="max-w-40 truncate text-xs text-muted max-sm:max-w-14">{r.n}</span>
           </div>
         </td>
-        <td className="px-2 py-[5px] text-right tabular-nums text-ink">
+        <td className="px-2 py-[5px] text-right whitespace-nowrap tabular-nums text-ink">
           {fmtPrice(r.p)}
           {r.live && <span title="harga live" className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-up align-middle" />}
         </td>

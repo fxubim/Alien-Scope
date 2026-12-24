@@ -346,7 +346,9 @@ async function main() {
   status.seconds = Math.round((Date.now() - t0) / 1000);
   writeFileSync(join(DIR, "status.json"), JSON.stringify(status, null, 1));
   // tiny file the website polls to know whether the big files changed
-  writeFileSync(join(DIR, "meta.json"), JSON.stringify({ t: Date.now(), coins: rows.length, ok }));
+  // (c and d are the times inside coins.json and dex.json, also when the previous file was kept)
+  const madeAt = (name: string) => read<unknown>(name)?.t;
+  writeFileSync(join(DIR, "meta.json"), JSON.stringify({ t: Date.now(), c: madeAt("coins.json"), d: madeAt("dex.json"), coins: rows.length, ok }));
   log("done");
 }
 

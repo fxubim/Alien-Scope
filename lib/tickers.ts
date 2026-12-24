@@ -20,8 +20,9 @@ function keepBusiest(m: Map, base: string, t: Ticker) {
   if (!cur || cur.qv < t.qv) m[base] = t;
 }
 
-// Leveraged / fiat-ish tokens that are not real coins.
-const SKIP = /(UP|DOWN|BULL|BEAR|[235]L|[235]S)$/;
+// Leveraged tokens (BTC3L, BTCUP) are not real coins. A word at the end only counts when the rest is a coin too: SYRUP is real.
+const LEVERAGED = /[235][LS]$/;
+const LEVERAGED_WORD = /(UP|DOWN|BULL|BEAR)$/;
 
 /** `skip` leaves a pair out before the busiest exchange per symbol is chosen. */
 export async function fetchAllTickers(timeoutMs = 12_000, skip?: (ex: Ticker["ex"], base: string) => boolean): Promise<{ m: Map; ok: string[] }> {
@@ -74,6 +75,6 @@ export async function fetchAllTickers(timeoutMs = 12_000, skip?: (ex: Ticker["ex
     }),
   ];
   await Promise.allSettled(jobs);
-  for (const k of Object.keys(m)) if (SKIP.test(k) && k.length > 4) delete m[k];
+  for (const k of Object.keys(m)) if (k.length > 4 && (LEVERAGED.test(k) || (LEVERAGED_WORD.test(k) && m[k.replace(LEVERAGED_WORD, "")]))) delete m[k];
   return { m, ok };
 }

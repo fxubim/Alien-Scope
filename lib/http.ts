@@ -22,14 +22,12 @@ export async function getJson<T = unknown>(url: string, o: FetchOpts = {}): Prom
       });
       if (res.ok) return (await res.json()) as T;
       lastErr = new Error(`HTTP ${res.status} ${url}`);
-      if (res.status === 429) {
-        on429?.();
-        await sleep(backoff429Ms * (attempt + 1));
-      } else if (res.status >= 500) await sleep(1000 * (attempt + 1));
-      else break; // 4xx other than 429: no point retrying
+      if (res.status === 429) on429?.();
+      else if (res.status < 500) break; // other 4xx: no point retrying
+      if (attempt < retries) await sleep((res.status === 429 ? backoff429Ms : 1000) * (attempt + 1));
     } catch (e) {
       lastErr = e;
-      await sleep(1000 * (attempt + 1));
+      if (attempt < retries) await sleep(1000 * (attempt + 1));
     }
   }
   throw lastErr;

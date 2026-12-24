@@ -58,9 +58,10 @@ export function updateHistory(h: SignalRow[], picks: Pick_[], price: (x: { id: s
   const isDue = new Set(due(h, now));
   const next = h.map((x) => {
     if (!isDue.has(x)) return x;
+    // too late (price gone, or the robot was down): a price from days later is not a 24h result
+    if (now - x.t >= GIVE_UP_AFTER) return { ...x, miss: true };
     const p1 = price(x);
-    if (p1) return { ...x, p1, b1: btc, t1: now };
-    return now - x.t >= GIVE_UP_AFTER ? { ...x, miss: true } : x;
+    return p1 ? { ...x, p1, b1: btc, t1: now } : x;
   });
   const open = new Set(next.filter((x) => now - x.t < CHECK_AFTER).map(signalKey));
   for (const k of picks) {
