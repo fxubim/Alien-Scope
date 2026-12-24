@@ -1,5 +1,7 @@
 # Alien Call
 
+Buka langsung: https://alien-call.vercel.app
+
 Web animasi yang memantau koin Solana yang baru lahir dan mengelompokkannya per narasi, secara langsung. Terpisah dari Alien Scope.
 
 ## Membuka
@@ -15,6 +17,7 @@ Jalankan dari folder ini, lalu buka http://localhost:4321. Tidak ada pustaka yan
 - Satu gelembung adalah satu narasi. Isinya koin, titik terang dari dasar adalah koin yang baru lahir.
 - Kedalaman menunjukkan seberapa ramai narasi itu (trader per jam dan nilai pasar koin terbesarnya). Di permukaan berarti sudah viral.
 - Warna dan gelembung kecil menunjukkan kecepatan. Merah berarti naik cepat.
+- UFO menyorot narasi dengan sinyal awal paling kuat, atau narasi yang sedang kamu buka.
 - Yang dicari: merah tapi masih dalam. Daftar di samping diurutkan dengan cara itu.
 
 ## Dari mana narasinya

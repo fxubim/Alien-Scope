@@ -1,5 +1,5 @@
 import { risks } from "./engine/narrative.js";
-import { createScene } from "./scene.js";
+import { createScene, heatColor } from "./scene.js";
 
 const $ = (s) => document.querySelector(s);
 /** Semua teks koin berasal dari orang asing, jadi hanya masuk sebagai teks, tidak pernah sebagai HTML. */
@@ -20,9 +20,9 @@ const out = (href, text) => el("a", { href, target: "_blank", rel: "noopener nor
 const STATE = { sepi: "Masih sepi", gerak: "Mulai bergerak", cepat: "Naik cepat", viral: "Sudah viral", redup: "Meredup" };
 const narrow = matchMedia("(max-width: 900px)");
 
-let S = null, tab = "narasi", picked = null, holdUntil = 0;
+let S = null, call = null, tab = "narasi", picked = null, holdUntil = 0;
 const view = $("#view");
-const scene = createScene($("#sea"), {
+const scene = createScene($("#sea"), $("#water"), {
   onPick: (k) => k && open(k),
   onHover: (k) => {
     for (const r of view.querySelectorAll("[data-key]")) r.classList.toggle("on", r.dataset.key === k);
@@ -55,39 +55,62 @@ function summary(x) {
   return p.length ? p.join(", ") + "." : `${x.size} koin, belum ada gerakan baru.`;
 }
 
+function pic(c, cls = "ic") {
+  const letter = () => el("span", { className: cls, "aria-hidden": "true" }, [...c.s.replace("$", "")][0] ?? "?");
+  if (!c.ic) return letter();
+  const im = el("img", { className: cls, alt: "", loading: "lazy", referrerPolicy: "no-referrer" });
+  im.onerror = () => im.replaceWith(letter());
+  im.src = c.ic;
+  return im;
+}
+/** Sampai tiga gambar koin yang berbeda, mewakili narasinya. */
+function stack(x) {
+  const pics = new Map();
+  for (const c of x.coins) if (pics.size < 3 && !pics.has(c.ic ?? c.s)) pics.set(c.ic ?? c.s, c);
+  return el("span", { className: "stack" }, ...[...pics.values()].map((c) => pic(c)));
+}
+function state(x) {
+  const dot = el("i", { "aria-hidden": "true" });
+  dot.style.background = heatColor(x.heat);
+  return el("span", { className: `state ${x.status}` }, dot, STATE[x.status]);
+}
+function wire(b, x) {
+  b.dataset.key = x.key;
+  b.onclick = () => open(x.key);
+  b.onmouseenter = b.onfocus = () => scene.hover(x.key);
+  b.onmouseleave = b.onblur = () => scene.hover(null);
+  return b;
+}
+
 function narasi() {
   if (!S.list.length) return [el("p", { className: "none" }, "Belum ada tiga koin dengan tema yang sama. Biarkan halaman ini terbuka, daftar terisi sendiri.")];
   const lead =
     S.cov < 25
       ? `Baru memantau ${S.cov} menit. Lonjakan peluncuran bisa dibandingkan setelah sekitar 25 menit, jadi skor sekarang masih sementara.`
       : "Urut dari sinyal awal terkuat: bergerak cepat, tapi belum banyak yang tahu.";
+  const star = S.list.find((x) => x.key === call) ?? S.list[0];
   return [
+    wire(el("button", { className: "star", type: "button" },
+      stack(star),
+      el("span", { className: "score", title: "Skor sinyal awal, 0 sampai 100" }, String(star.signal)),
+      el("span", { className: "name" }, star.label),
+      el("span", { className: "why" }, `Disorot UFO karena sinyal awalnya paling kuat. ${summary(star)}`)), star),
     el("p", { className: "lead" }, lead),
-    el("ul", { className: "rows" }, ...S.list.slice(0, 30).map((x) => {
+    el("ul", { className: "rows" }, ...S.list.filter((x) => x !== star).slice(0, 30).map((x) => {
       const b = el("button", { className: "row", type: "button" },
+        stack(x),
         el("span", { className: "name" }, x.label),
         el("span", { className: "score", title: "Skor sinyal awal, 0 sampai 100" }, String(x.signal)),
         el("span", { className: "why" }, summary(x)),
-        el("span", { className: `state ${x.status}` }, STATE[x.status]));
-      b.dataset.key = x.key;
-      b.onclick = () => open(x.key);
-      b.onmouseenter = b.onfocus = () => scene.hover(x.key);
-      b.onmouseleave = b.onblur = () => scene.hover(null);
-      return el("li", {}, b);
+        state(x));
+      return el("li", {}, wire(b, x));
     })),
   ];
 }
 
 function coinRow(c, line) {
-  const letter = () => el("span", { className: "ic", "aria-hidden": "true" }, [...c.s.replace("$", "")][0] ?? "?");
-  let ic = letter();
-  if (c.ic) {
-    ic = el("img", { className: "ic", alt: "", loading: "lazy", referrerPolicy: "no-referrer", width: 36, height: 36 });
-    ic.onerror = () => ic.replaceWith(letter());
-    ic.src = c.ic;
-  }
   const rk = risks(c);
-  return el("li", { className: "coin" }, ic,
+  return el("li", { className: "coin" }, pic(c),
     el("div", {},
       el("b", {}, c.n), c.s.toLowerCase() === c.n.toLowerCase() ? null : ` ${c.s}`,
       el("small", {}, line ?? `Lahir ${ago(S.now - c.t)} lalu, ${nf(c.h)} pemegang, ${nf(c.tr5)} trader dalam 5 menit`),
@@ -98,7 +121,7 @@ function coinRow(c, line) {
 }
 
 function detail(x) {
-  const fact = (up, ...t) => el("li", { className: up ? "up" : "" }, ...t);
+  const fact = (up, ...t) => el("li", { className: up ? "up" : "" }, el("span", {}, ...t));
   const f = [];
   if (x.source?.url) f.push(fact(true, `${x.source.n} koin merujuk ke sumber yang sama: `, out(x.source.url, "buka unggahannya"), "."));
   f.push(fact(x.isNew || x.ratio >= 1.5, `${x.launches} pembuat berbeda meluncurkan koin dalam 10 menit terakhir${x.isNew ? ". Sejam sebelumnya belum ada" : x.ratio != null ? `, ${nf(x.ratio, 1)}× laju sejam sebelumnya` : ""}.`));
@@ -115,7 +138,7 @@ function detail(x) {
     }));
   return [
     el("button", { className: "back", type: "button", onclick: close }, "Kembali ke semua narasi"),
-    el("h2", {}, x.label),
+    el("div", { className: "head" }, stack(x), el("h2", {}, x.label)),
     el("p", { className: "sub" }, `${STATE[x.status]}. Sinyal awal ${x.signal}, kecepatan ${x.heat} dari 100.${x.theme ? ` Tema: ${x.theme}.` : ""}${x.kind === "tema" ? " Ini tema luas dari daftar kata tetap." : ""}`),
     el("ul", { className: "facts" }, ...f),
     el("h3", {}, "Koin baru per 5 menit"), bars,
@@ -166,8 +189,16 @@ function render(force) {
   }
   const y = view.scrollTop, had = view.contains(document.activeElement) && document.activeElement !== view ? document.activeElement : null;
   const sel = had?.dataset.key ? `[data-key="${CSS.escape(had.dataset.key)}"]` : had?.classList.contains("back") ? ".back" : had?.getAttribute("href") ? `a[href="${CSS.escape(had.getAttribute("href"))}"]` : null;
+  // catat posisi lama supaya baris yang berganti peringkat terlihat bergeser, bukan melompat
+  const rows = () => [...view.querySelectorAll("li > [data-key]")];
+  const was = new Map(rows().map((b) => [b.dataset.key, b.offsetTop]));
   view.replaceChildren(...(tab === "baru" ? baru() : tab === "riwayat" ? riwayat() : x ? detail(x) : narasi()));
   view.scrollTop = y;
+  if (was.size && !scene.still())
+    for (const b of rows()) {
+      const d = (was.get(b.dataset.key) ?? b.offsetTop) - b.offsetTop;
+      if (d) b.animate([{ transform: `translateY(${d}px)` }, { transform: "none" }], { duration: 450, easing: "cubic-bezier(.16,1,.3,1)" });
+    }
   if (sel) (view.querySelector(sel) ?? view).focus({ preventScroll: true });
 }
 for (const ev of ["pointermove", "pointerdown", "wheel", "touchmove"]) view.addEventListener(ev, () => (holdUntil = Date.now() + 2500), { passive: true });
@@ -214,6 +245,10 @@ setInterval(status, 5000);
 const w = new Worker(new URL("./collector.js", import.meta.url), { type: "module" });
 w.onmessage = ({ data }) => {
   S = data;
+  // pindah sorotan hanya kalau selisihnya jelas, supaya UFO tidak bolak-balik
+  const top = S.list[0], cur = S.list.find((x) => x.key === call);
+  if (!cur || top.signal > cur.signal + 3) call = top?.key ?? null;
+  S.call = call;
   if (S.total) $("#wait").hidden = true;
   scene.update(S);
   render();

@@ -1,73 +1,102 @@
-// Lautan. Kedalaman = seberapa ramai narasi itu; warna dan gelembung = seberapa cepat naiknya.
+// Lautan. Kedalaman = seberapa ramai narasi itu; warna = seberapa cepat naiknya; UFO = narasi yang sedang ditunjuk.
+import { createWater } from "./water.js";
+
 const TAU = Math.PI * 2;
 const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const hash = (s) => {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return (h >>> 0) / 4294967296;
 };
 const RAMP = [[159, 216, 210], [255, 212, 94], [255, 107, 74]];
-function heatColor(h, a = 1) {
-  const t = Math.max(0, Math.min(1, (h - 15) / 45)) * 2, i = Math.min(1, Math.floor(t)), f = t - i;
+export function heatColor(h, a = 1) {
+  const t = clamp((h - 15) / 45, 0, 1) * 2, i = Math.min(1, Math.floor(t)), f = t - i;
   return `rgba(${RAMP[i].map((v, k) => Math.round(lerp(v, RAMP[i + 1][k], f)))},${a})`;
 }
 const DEPTH = [[0.8, "Permukaan: sudah viral"], [0.55, "Ramai"], [0.3, "Mulai dikenal"], [0.04, "Baru lahir"]];
+const VENTS = [0.17, 0.52, 0.84]; // cerobong di dasar, tempat koin baru keluar
 
-export function createScene(canvas, { onPick, onHover }) {
+export function createScene(canvas, waterCanvas, { onPick, onHover }) {
   const g = canvas.getContext("2d");
+  const water = createWater(waterCanvas);
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const nodes = new Map(), icons = new Map(), seen = new Set();
-  const born = [], fizz = [], plankton = [];
-  let W = 0, H = 0, top = 0, bed = 0, t = 0, last = 0, raf = 0, paused = false, first = true;
-  let back = null, picked = null, hover = null;
+  const born = [], fizz = [], plankton = [], smoke = [];
+  let W = 0, H = 0, top = 0, bed = 0, t = 0, last = 0, raf = 0, paused = false, first = true, small = false;
+  let back = null, picked = null, hover = null, call = null;
+  const ufo = { x: 0, vx: 0, bx: 0, by: 0, br: 40, set: false };
 
   const yOf = (fame) => lerp(bed - 46, top + 4, Math.min(1, fame / 0.8));
+  const floorAt = (x) => bed - 10 - Math.sin(x * 0.006) * 13 - Math.sin(x * 0.0162) * 5;
 
   function size() {
     const r = canvas.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1);
     if (!r.width || !r.height) return;
-    for (const n of nodes.values()) (n.x *= r.width / W), (n.y *= r.height / H);
+    if (W) for (const n of nodes.values()) (n.x *= r.width / W), (n.y *= r.height / H);
+    if (W) (ufo.x *= r.width / W), (ufo.bx *= r.width / W);
+    if (W) for (const p of [...plankton, ...born]) (p.x *= r.width / W), (p.y += r.height - H), "tx" in p && ((p.tx *= r.width / W), (p.ty += r.height - H));
     W = r.width;
     H = r.height;
+    small = W < 600;
     canvas.width = Math.round(W * d);
     canvas.height = Math.round(H * d);
     g.setTransform(d, 0, 0, d, 0, 0);
-    top = W < 600 ? 112 : 132;
+    water?.size(W, H);
+    top = small ? 156 : 142;
     bed = H - 74;
-    // latar digambar sekali per ukuran
+    // latar tetap digambar sekali per ukuran
     back = document.createElement("canvas");
     back.width = canvas.width;
     back.height = canvas.height;
     const b = back.getContext("2d");
     b.scale(d, d);
-    const sea = b.createLinearGradient(0, top, 0, H);
-    for (const [o, c] of [[0, "#1f7a8c"], [0.22, "#155e78"], [0.5, "#0c3f5e"], [0.8, "#08284a"], [1, "#071a33"]]) sea.addColorStop(o, c);
-    b.fillStyle = sea;
-    b.fillRect(0, 0, W, H);
-    for (let i = 0; i < 5; i++) {
-      // cahaya dari permukaan
-      const x = W * (0.08 + i * 0.21), w = 40 + hash("r" + i) * 90, l = H * (0.45 + hash("l" + i) * 0.35);
-      const ray = b.createLinearGradient(0, top, 0, top + l);
-      ray.addColorStop(0, "rgba(216,235,230,.13)");
-      ray.addColorStop(1, "rgba(216,235,230,0)");
-      b.fillStyle = ray;
-      b.beginPath();
-      b.moveTo(x, top);
-      b.lineTo(x + w, top);
-      b.lineTo(x + w * 1.9 + 60, top + l);
-      b.lineTo(x + 40, top + l);
-      b.fill();
+    if (!water) {
+      const sky = b.createLinearGradient(0, 0, 0, top);
+      sky.addColorStop(0, "#d8ebe6");
+      sky.addColorStop(1, "#f6e8cc");
+      b.fillStyle = sky;
+      b.fillRect(0, 0, W, top);
+      const sea = b.createLinearGradient(0, top, 0, H);
+      for (const [o, c] of [[0, "#288b98"], [0.22, "#155e78"], [0.5, "#0c3f5e"], [0.8, "#08284a"], [1, "#071a33"]]) sea.addColorStop(o, c);
+      b.fillStyle = sea;
+      b.fillRect(0, top, W, H - top);
     }
-    for (const [c, up, f, ph] of [["#0a2340", 26, 0.006, 0], ["#050f20", 10, 0.011, 40]]) {
-      // dasar palung
-      b.fillStyle = c;
+    const ground = (color, f) => {
+      b.fillStyle = color;
       b.beginPath();
       b.moveTo(0, H);
-      for (let x = 0; x <= W + 8; x += 8) b.lineTo(x, bed + 16 - up - Math.sin(x * f + ph) * 13 - Math.sin(x * f * 2.7 + ph) * 5);
+      for (let x = 0; x <= W + 8; x += 8) b.lineTo(x, f(x));
       b.lineTo(W + 8, H);
       b.fill();
+    };
+    ground("#0a2745", (x) => bed - 26 - Math.sin(x * 0.009 + 2) * 16 - Math.sin(x * 0.021) * 6);
+    for (const v of VENTS) {
+      // cerobong bertingkat, bibirnya menyala
+      const x = W * v, y = floorAt(x), h = 34 + hash("v" + v) * 20;
+      b.fillStyle = "#061427";
+      b.beginPath();
+      b.moveTo(x - 30, y + 16);
+      b.quadraticCurveTo(x - 12, y - h * 0.4, x - 9, y - h);
+      b.lineTo(x + 9, y - h);
+      b.quadraticCurveTo(x + 13, y - h * 0.35, x + 34, y + 16);
+      b.fill();
+      const glow = b.createRadialGradient(x, y - h, 0, x, y - h, 46);
+      glow.addColorStop(0, "rgba(255,170,90,.55)");
+      glow.addColorStop(1, "rgba(255,120,74,0)");
+      b.fillStyle = glow;
+      b.fillRect(x - 46, y - h - 46, 92, 92);
+      b.fillStyle = "#ffb46b";
+      b.beginPath();
+      b.ellipse(x, y - h, 9, 2.6, 0, 0, TAU);
+      b.fill();
     }
+    ground("#050f20", floorAt);
   }
+  const vent = (i) => {
+    const v = VENTS[i % VENTS.length], x = W * v;
+    return { x, y: floorAt(x) - 34 - hash("v" + v) * 20 };
+  };
 
   function icon(url) {
     if (!url) return null;
@@ -88,13 +117,14 @@ export function createScene(canvas, { onPick, onHover }) {
 
   function update(state) {
     if (!W) return;
-    const max = W < 600 ? 8 : 14, show = [];
+    const max = small ? 8 : 14, show = [];
+    call = state.call;
     for (const x of state.list) {
-      if (x.kind === "tema" && !x.home && x.key !== picked) continue; // semua koinnya sudah tampil di kelompok yang lebih khusus
-      if (show.length < max || x.key === picked) show.push(x);
+      if (x.kind === "tema" && !x.home && x.key !== picked && x.key !== call) continue; // semua koinnya sudah tampil di kelompok yang lebih khusus
+      if (show.length < max || x.key === picked || x.key === call) show.push(x);
     }
     const keys = new Set(show.map((x) => x.key));
-    const k = Math.min(1, Math.max(0.62, Math.sqrt((W * (bed - top)) / 620000)));
+    const k = clamp(Math.sqrt((W * (bed - top)) / 560000), 0.6, 1);
     for (const x of show) {
       let n = nodes.get(x.key);
       if (!n) {
@@ -103,7 +133,7 @@ export function createScene(canvas, { onPick, onHover }) {
       }
       n.d = x;
       n.gone = false;
-      n.R = k * Math.min(84, 20 + Math.sqrt(x.size) * 6.5);
+      n.R = k * Math.min(90, 17 + Math.sqrt(x.size) * 8);
     }
     for (const [key, n] of nodes) if (!keys.has(key)) n.gone = true;
     let q = 0;
@@ -111,19 +141,28 @@ export function createScene(canvas, { onPick, onHover }) {
       if (seen.has(c.id)) continue;
       seen.add(c.id);
       if (first && c.home) continue;
-      born.push({ x: W * Math.random(), y: bed + 10, to: nodes.has(c.home) ? c.home : null, wait: first ? 0 : q++ * 0.35, a: 0, vx: 0, vy: 0 });
+      const v = vent(Math.floor(hash(c.id) * 3));
+      born.push({ x: first ? W * Math.random() : v.x, y: v.y, ic: c.ic, to: nodes.has(c.home) ? c.home : null, wait: first ? 0 : q++ * 0.35, a: 0, vx: (Math.random() - 0.5) * 60, vy: -40, now: first });
     }
     if (seen.size > 5000) {
       seen.clear();
       for (const c of state.feed) seen.add(c.id);
     }
     first = false;
-    if (still.matches || paused) {
-      // tanpa gerak: langsung ke susunan akhir
-      for (let i = 0; i < 240; i++) step(1 / 30);
-      fizz.length = 0;
-      draw();
-    }
+    if (still.matches || paused) settle();
+  }
+  /** Tanpa gerak: langsung ke susunan akhir. */
+  function settle() {
+    for (let i = 0; i < 240; i++) step(1 / 30);
+    fizz.length = 0;
+    draw();
+  }
+
+  /** Ke mana sinar mengarah: pilihan orang, lalu narasi terkuat, lalu menyapu dasar selama menunggu data. */
+  function aim() {
+    const n = nodes.get(picked) ?? nodes.get(call);
+    if (n && !n.gone) return { x: n.x, y: n.y, r: n.r };
+    return { x: W * (0.5 + 0.32 * Math.sin(t * 0.5)), y: bed - 20, r: 46 };
   }
 
   function step(dt) {
@@ -136,10 +175,10 @@ export function createScene(canvas, { onPick, onHover }) {
         nodes.delete(key);
         continue;
       }
-      const ty = Math.min(yOf(n.d.fame), bed - n.r * 0.6) + Math.sin(t * 0.6 + n.ph) * 4;
+      const ty = clamp(yOf(n.d.fame), top + n.r * 0.5, bed - n.r * 0.6) + Math.sin(t * 0.6 + n.ph) * 4;
       n.vy += (ty - n.y) * dt * 1.3;
       n.vx += Math.sin(t * 0.23 + n.ph) * dt * 2.5;
-      const lo = n.r + (W < 600 ? 22 : 172), hi = W - n.r - 22; // sisi kiri untuk keterangan kedalaman
+      const lo = n.r + (small ? 22 : 172), hi = W - n.r - 26; // sisi kiri untuk keterangan kedalaman
       if (n.x < lo) n.vx += (lo - n.x) * dt * 5;
       if (n.x > hi) n.vx += (hi - n.x) * dt * 5;
     }
@@ -148,7 +187,7 @@ export function createScene(canvas, { onPick, onHover }) {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i], b = list[j];
         const dx = b.x - a.x || 0.1, dy = (b.y - a.y) * 0.8;
-        const d = Math.hypot(dx, dy), min = a.r + b.r + (W < 600 ? 46 : 38);
+        const d = Math.hypot(dx, dy), min = a.r + b.r + (small ? 46 : 40);
         if (d < min) {
           const f = ((min - d) / d) * dt * 5;
           a.vx -= dx * f;
@@ -164,7 +203,28 @@ export function createScene(canvas, { onPick, onHover }) {
       n.x += n.vx * dt * 3;
       n.y += n.vy * dt * 3;
       const hot = Math.max(0, n.d.heat - 25) / 60;
-      if (Math.random() < hot * dt * 9 && fizz.length < 260) fizz.push({ x: n.x + (Math.random() - 0.5) * n.r * 1.3, y: n.y - n.r * 0.6, r: 1 + Math.random() * 2.6, h: n.d.heat, l: 1, p: Math.random() * TAU });
+      if (Math.random() < hot * dt * 9 && fizz.length < 260) fizz.push({ x: n.x + (Math.random() - 0.5) * n.r * 1.3, y: n.y - n.r * 0.6, r: 1 + Math.random() * 2.8, h: n.d.heat, l: 1, p: Math.random() * TAU });
+    }
+
+    const to = aim(), k = 1 - Math.exp(-dt * 1.7), kb = 1 - Math.exp(-dt * 3);
+    if (!ufo.set) Object.assign(ufo, { x: to.x, bx: to.x, by: to.y, br: to.r, set: true });
+    const x0 = ufo.x;
+    ufo.x += (clamp(to.x, 60, W - 60) - ufo.x) * k;
+    ufo.vx = lerp(ufo.vx, (ufo.x - x0) / dt, 0.15);
+    ufo.bx += (to.x - ufo.bx) * kb;
+    ufo.by += (to.y - ufo.by) * kb;
+    ufo.br += (to.r - ufo.br) * kb;
+
+    for (let i = 0; i < VENTS.length; i++)
+      if (Math.random() < dt * 5 && smoke.length < 90) {
+        const v = vent(i);
+        smoke.push({ x: v.x + (Math.random() - 0.5) * 10, y: v.y, r: 0.8 + Math.random() * 1.6, l: 1, p: Math.random() * TAU });
+      }
+    for (let i = smoke.length; i--; ) {
+      const s = smoke[i];
+      s.y -= dt * 16;
+      s.x += Math.sin(t * 1.4 + s.p) * dt * 9;
+      if ((s.l -= dt * 0.3) <= 0) smoke.splice(i, 1);
     }
     for (let i = fizz.length; i--; ) {
       const b = fizz[i];
@@ -177,9 +237,8 @@ export function createScene(canvas, { onPick, onHover }) {
       const b = born[i];
       if ((b.wait -= dt) > 0) continue;
       b.a = Math.min(1, b.a + dt * 1.6);
-      const n = b.to && nodes.get(b.to);
+      const n = b.to && nodes.get(b.to), dr = Math.exp(-dt * 1.7);
       if (n) {
-        const dr = Math.exp(-dt * 1.7);
         b.vx = (b.vx + (n.x - b.x) * dt * 1.6) * dr;
         b.vy = (b.vy + (n.y - b.y) * dt * 1.6) * dr;
         b.x += b.vx * dt * 1.4;
@@ -189,15 +248,16 @@ export function createScene(canvas, { onPick, onHover }) {
           born.splice(i, 1);
         }
       } else {
-        plankton.push({ x: b.x, y: bed + 6, ty: bed - 8 - Math.random() * 58, p: Math.random() * TAU, a: 0 });
-        if (plankton.length > (W < 600 ? 50 : 110)) plankton.shift();
+        // belum punya narasi: melayang di dekat dasar sebagai plankton
+        plankton.push({ x: b.x, y: b.now ? bed - 30 : b.y, tx: b.now ? b.x : W * Math.random(), ty: bed - 26 - Math.random() * 62, p: Math.random() * TAU, a: 0 });
+        if (plankton.length > (small ? 50 : 110)) plankton.shift();
         born.splice(i, 1);
       }
     }
     for (const p of plankton) {
       p.a = Math.min(1, p.a + dt * 0.6);
       p.y += (p.ty - p.y) * dt * 0.5;
-      p.x += Math.sin(t * 0.4 + p.p) * dt * 6;
+      p.x += (p.tx - p.x) * dt * 0.25 + Math.sin(t * 0.4 + p.p) * dt * 6;
     }
   }
 
@@ -224,87 +284,177 @@ export function createScene(canvas, { onPick, onHover }) {
     return words.length ? [cut(one), cut(words.join(" "))] : [cut(one)];
   }
 
+  function token(c, x, y, r) {
+    const im = icon(c.ic);
+    g.save();
+    g.fillStyle = "#0b3a56";
+    dot(x, y, r);
+    if (im) {
+      g.clip();
+      g.drawImage(im, x - r, y - r, r * 2, r * 2);
+    } else if (c.s) {
+      g.fillStyle = "#d8ebe6";
+      g.textAlign = "center";
+      font(r * 0.95);
+      g.fillText([...c.s.replace("$", "")][0] ?? "?", x, y + 1);
+    }
+    g.restore();
+    g.strokeStyle = "rgba(238,245,242,.75)";
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.arc(x, y, r, 0, TAU);
+    g.stroke();
+  }
+
   function bubble(n, on, dim) {
-    const { x, y, r } = n, h = n.d.heat, halo = r * (1.35 + h / 130);
+    const { x, y, r } = n, h = n.d.heat, halo = r * (1.4 + h / 110);
     g.globalAlpha = n.a * dim;
-    const glow = g.createRadialGradient(x, y, r * 0.6, x, y, halo);
-    glow.addColorStop(0, heatColor(h, 0.1 + h / 190));
+    const glow = g.createRadialGradient(x, y, r * 0.7, x, y, halo);
+    glow.addColorStop(0, heatColor(h, 0.08 + h / 170));
     glow.addColorStop(1, heatColor(h, 0));
     g.fillStyle = glow;
     dot(x, y, halo);
-    // selaput yang bergoyang
-    const wob = r * 0.022 + n.hit * 2.5;
+    // selaput yang bergoyang: bening di tengah, berwarna di tepi seperti kaca
+    const wob = r * 0.02 + n.hit * 2.5;
     g.beginPath();
     for (let i = 0; i <= 40; i++) {
       const a = (i / 40) * TAU, q = r + Math.sin(a * 3 + t * 1.5 + n.ph) * wob + Math.sin(a * 2 - t * 1.1) * wob;
       g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
     }
     g.closePath();
-    g.fillStyle = "rgba(9,45,72,.5)";
+    const glass = g.createRadialGradient(x - r * 0.25, y - r * 0.3, r * 0.1, x, y, r * 1.02);
+    glass.addColorStop(0, "rgba(9,50,78,.42)");
+    glass.addColorStop(0.68, "rgba(8,40,66,.55)");
+    glass.addColorStop(0.9, heatColor(h, 0.34));
+    glass.addColorStop(1, heatColor(h, 0.62 + n.hit * 0.3));
+    g.fillStyle = glass;
     g.fill();
-    g.fillStyle = heatColor(h, 0.14 + n.hit * 0.2);
-    g.fill();
-    g.strokeStyle = heatColor(h, 0.95);
-    g.lineWidth = on ? 4 : 1.8;
+    g.strokeStyle = heatColor(h, 1);
+    g.lineWidth = on ? 4 : 1.6;
     g.stroke();
     // koin di dalam: yang teraktif memakai gambarnya, sisanya titik di tepi
     const cs = n.d.coins, big = Math.min(7, cs.length), core = big > 4;
-    const ir = Math.min(17, r * (core ? 0.25 : 0.32)), spin = t * 0.09 + n.ph;
-    g.fillStyle = "rgba(230,243,243,.65)";
+    const ir = Math.min(20, r * (core ? 0.25 : 0.32)), spin = t * 0.09 + n.ph;
+    g.fillStyle = "rgba(238,245,242,.7)";
     for (let i = big; i < cs.length; i++) {
-      const a = i * 2.39996 + spin, q = r * (0.83 + 0.07 * Math.sin(i * 9));
+      const a = i * 2.39996 + spin, q = r * (0.84 + 0.05 * Math.sin(i * 9));
       dot(x + Math.cos(a) * q, y + Math.sin(a) * q, 1.7);
     }
-    for (let i = 0; i < big; i++) {
+    for (let i = big; i--; ) {
       const a = (i / (core ? big - 1 : big)) * TAU + spin, q = (core && i === 0) || big === 1 ? 0 : r * (core ? 0.52 : 0.42);
-      const px = x + Math.cos(a) * q, py = y + Math.sin(a) * q, im = icon(cs[i].ic);
-      g.save();
-      g.fillStyle = "#0b3a56";
-      dot(px, py, ir);
-      if (im) {
-        g.clip();
-        g.drawImage(im, px - ir, py - ir, ir * 2, ir * 2);
-      } else {
-        g.fillStyle = "#d8ebe6";
-        g.textAlign = "center";
-        font(ir * 0.95);
-        g.fillText([...cs[i].s.replace("$", "")][0] ?? "?", px, py + 1);
-      }
-      g.restore();
+      token(cs[i], x + Math.cos(a) * q, y + Math.sin(a) * q, core && i === 0 ? ir * 1.15 : ir);
     }
-    g.fillStyle = "rgba(255,255,255,.4)";
+    // pantulan cahaya
+    g.lineCap = "round";
+    g.strokeStyle = "rgba(255,255,255,.72)";
+    g.lineWidth = Math.max(1.6, r * 0.055);
     g.beginPath();
-    g.ellipse(x - r * 0.42, y - r * 0.68, r * 0.17, r * 0.07, -0.6, 0, TAU);
+    g.arc(x, y, r * 0.86, Math.PI * 1.13, Math.PI * 1.37);
+    g.stroke();
+    g.strokeStyle = "rgba(255,255,255,.24)";
+    g.beginPath();
+    g.arc(x, y, r * 0.88, Math.PI * 0.2, Math.PI * 0.42);
+    g.stroke();
+  }
+
+  const craftY = () => top - (small ? 36 : 40) + Math.sin(t * 1.1) * 3;
+
+  function beam() {
+    const y0 = craftY() + 7, { x, bx, by, br } = ufo, end = by + br * 0.9;
+    for (const [w, a] of [[1.35, 0.1], [1.08, 0.14], [0.72, 0.16]]) {
+      const f = g.createLinearGradient(0, y0, 0, end);
+      f.addColorStop(0, `rgba(255,221,130,${a * 2.6})`);
+      f.addColorStop(0.35, `rgba(255,232,165,${a * 1.25})`);
+      f.addColorStop(1, `rgba(255,240,196,${a * 0.25})`);
+      g.fillStyle = f;
+      g.beginPath();
+      g.moveTo(x - 15 * w, y0);
+      g.lineTo(x + 15 * w, y0);
+      g.lineTo(bx + br * w, end);
+      g.lineTo(bx - br * w, end);
+      g.fill();
+    }
+    g.fillStyle = "#fff3c4";
+    for (let i = 0; i < 16; i++) {
+      // butir yang tersedot naik
+      const k = 1 - ((i / 16 + t * 0.09) % 1), side = Math.sin(i * 12.9) * 0.8;
+      g.globalAlpha = Math.sin(k * Math.PI) * 0.75;
+      dot(lerp(x + side * 13, bx + side * br, k), lerp(y0, end, k), 1 + (i % 3) * 0.5);
+    }
+    g.globalAlpha = 1;
+  }
+
+  function craft() {
+    const s = small ? 0.8 : 1;
+    g.save();
+    g.translate(ufo.x, craftY());
+    g.rotate(clamp(ufo.vx / 900, -0.22, 0.22));
+    g.scale(s, s);
+    const dome = g.createLinearGradient(-14, -24, 16, 0);
+    dome.addColorStop(0, "#eefaf6");
+    dome.addColorStop(1, "#6fb9bd");
+    g.fillStyle = dome;
+    g.beginPath();
+    g.ellipse(0, -5, 19, 19, 0, Math.PI, 0);
     g.fill();
+    const hull = g.createLinearGradient(0, -10, 0, 12);
+    hull.addColorStop(0, "#2a6378");
+    hull.addColorStop(0.45, "#0f3a50");
+    hull.addColorStop(1, "#06202f");
+    g.fillStyle = hull;
+    g.beginPath();
+    g.ellipse(0, 0, 46, 11, 0, 0, TAU);
+    g.fill();
+    g.fillStyle = "#ffe08a";
+    g.beginPath();
+    g.ellipse(0, 7, 16, 3.6, 0, 0, TAU);
+    g.fill();
+    for (let i = -2; i <= 2; i++) {
+      const lit = Math.max(0, Math.sin(t * 3 - i * 1.1));
+      g.fillStyle = `rgb(${Math.round(lerp(150, 255, lit))},${Math.round(lerp(62, 120, lit))},${Math.round(lerp(52, 84, lit))})`;
+      dot(i * 16, 1.5 - Math.abs(i) * 1.1, 2.6);
+    }
+    g.restore();
   }
 
   function draw() {
     if (!back) return;
     g.globalAlpha = 1;
+    water?.draw(t, top, W);
+    g.clearRect(0, 0, W, H);
     g.drawImage(back, 0, 0, W, H);
-    // udara dan ombak
-    g.fillStyle = "#d8ebe6";
-    g.beginPath();
-    g.moveTo(0, 0);
-    g.lineTo(W, 0);
-    for (let x = W + 6; x >= -6; x -= 6) g.lineTo(x, top + Math.sin(x * 0.018 + t * 0.9) * 3.5 + Math.sin(x * 0.043 - t * 0.6) * 2);
-    g.fill();
+    beam();
 
     g.textAlign = "left";
     g.textBaseline = "middle";
-    font(12.5, 500);
-    g.fillStyle = "rgba(216,235,230,.85)";
-    for (const [f, s] of DEPTH) g.fillText(W < 600 && f === 0.8 ? "Sudah viral" : s, W < 600 ? 18 : 28, yOf(f) + (f === 0.8 ? 18 : 0));
+    font(13, 500);
+    g.fillStyle = "rgba(226,241,237,.95)";
+    for (const [f, s] of DEPTH) {
+      const text = small && f === 0.8 ? "Sudah viral" : s, x = small ? 18 : 28, y = yOf(f) + (f === 0.8 ? 18 : 0), end = x + g.measureText(text).width;
+      // memudar saat gelembung atau namanya lewat, supaya teks tidak bertumpuk
+      let a = 1;
+      for (const n of nodes.values()) {
+        const side = n.x - Math.max(n.r, small ? 56 : 85) - end, below = n.y - n.r - y, above = y - (n.y + n.r + 42);
+        a = Math.min(a, 1 - n.a * (1 - clamp(Math.max(side, below, above) / 24, 0, 1)));
+      }
+      g.globalAlpha = a;
+      g.fillText(text, x, y);
+    }
+    g.globalAlpha = 1;
 
+    for (const s of smoke) {
+      g.fillStyle = `rgba(255,${Math.round(150 + 60 * s.l)},120,${s.l * 0.6})`;
+      dot(s.x, s.y, s.r);
+    }
     g.fillStyle = "#9fd8d2";
     for (const p of plankton) {
-      g.globalAlpha = p.a * (0.45 + 0.3 * Math.sin(t * 1.3 + p.p));
+      g.globalAlpha = p.a * (0.5 + 0.35 * Math.sin(t * 1.3 + p.p));
       dot(p.x, p.y, 2.1);
     }
     g.globalAlpha = 1;
     g.lineWidth = 1.1;
     for (const b of fizz) {
-      g.strokeStyle = heatColor(b.h, b.l * 0.75);
+      g.strokeStyle = heatColor(b.h, b.l * 0.8);
       g.beginPath();
       g.arc(b.x, b.y, b.r, 0, TAU);
       g.stroke();
@@ -314,44 +464,47 @@ export function createScene(canvas, { onPick, onHover }) {
     const all = [...nodes.values()].sort((a, b) => b.r - a.r);
     const isOn = (n) => n.d.key === focus || n.d.key === hover;
     for (const n of all) bubble(n, isOn(n), focus && !isOn(n) ? 0.4 : 1);
-    g.fillStyle = "#fff3c4";
     for (const b of born)
-      if (b.wait <= 0) {
+      if (b.wait <= 0 && b.to) {
+        const f = g.createRadialGradient(b.x, b.y, 2, b.x, b.y, 17);
+        f.addColorStop(0, "rgba(255,236,170,.7)");
+        f.addColorStop(1, "rgba(255,212,94,0)");
         g.globalAlpha = b.a;
-        dot(b.x, b.y, 3.4);
-        g.globalAlpha = b.a * 0.25;
-        dot(b.x, b.y, 8);
+        g.fillStyle = f;
+        dot(b.x, b.y, 17);
+        token(b, b.x, b.y, 7);
       }
     // nama di atas semua gelembung
     g.textAlign = "center";
     g.lineJoin = "round";
-    g.lineWidth = 4;
     for (const n of all) {
       g.globalAlpha = n.a * (focus && !isOn(n) ? 0.45 : 1);
-      const px = Math.max(13, Math.min(19, 10 + n.r * 0.12));
+      const px = clamp(9.5 + n.r * 0.13, 13, 20);
       font(px);
-      const lines = wrap(n.d.label, Math.max(W < 600 ? 104 : 170, n.r * 2.2));
-      const y0 = Math.min(n.y + n.r + px * 0.95, H - 52 - (lines.length - 1) * px);
+      const lines = wrap(n.d.label, Math.max(small ? 104 : 170, n.r * 2.2));
+      const y0 = Math.min(n.y + n.r + px * 1.05, H - 52 - (lines.length - 1) * px);
       const half = Math.max(...lines.map((s) => g.measureText(s).width)) / 2 + 6;
-      const x = Math.max(half, Math.min(W - half, n.x)); // jangan terpotong tepi layar
+      const x = clamp(n.x, half, W - half); // jangan terpotong tepi layar
+      g.lineWidth = 4;
       g.strokeStyle = "rgba(7,32,56,.75)";
       g.fillStyle = "#fff";
       lines.forEach((s, i) => g.strokeText(s, x, y0 + i * px * 1.05));
       lines.forEach((s, i) => g.fillText(s, x, y0 + i * px * 1.05));
     }
     g.globalAlpha = 1;
+    craft();
   }
 
   function frame(ms) {
     raf = requestAnimationFrame(frame);
-    step(Math.min(0.05, Math.max(0, (ms - last) / 1000)));
+    step(clamp((ms - last) / 1000, 0.001, 0.05));
     last = ms;
     draw();
   }
   function run() {
     cancelAnimationFrame(raf);
     raf = 0;
-    if (!paused && !still.matches && !document.hidden) {
+    if (!paused && !still.matches && !document.hidden && inView) {
       last = performance.now();
       raf = requestAnimationFrame(frame);
     } else draw();
@@ -379,15 +532,21 @@ export function createScene(canvas, { onPick, onHover }) {
     size();
     if (!raf) draw();
   }).observe(canvas);
+  let inView = true; // di HP peta bisa tergulir keluar layar
+  new IntersectionObserver(([e]) => {
+    inView = e.isIntersecting;
+    run();
+  }).observe(canvas);
   document.addEventListener("visibilitychange", run);
   still.addEventListener("change", run);
   size();
+  if (still.matches) settle();
   run();
   return {
     update,
     pick(k) {
       picked = k;
-      if (!raf) draw();
+      if (!raf) settle();
     },
     hover(k) {
       hover = k;
