@@ -1,0 +1,73 @@
+{
+ "started": "2027-01-02T11:40:50.106Z",
+ "shares": 3167,
+ "exchanges": [
+  "bg",
+  "mexc",
+  "okx",
+  "kc",
+  "gate",
+  "bn"
+ ],
+ "dex": {
+  "rows": 703,
+  "read": 472
+ },
+ "flow": {
+  "tokens": 29,
+  "minUsd": 300,
+  "smart": 295,
+  "tracked": 40000,
+  "since": 1797964397793,
+  "kols": 19
+ },
+ "gecko": {
+  "calls": 55,
+  "limited": 42
+ },
+ "coingecko": {
+  "rows": 9985,
+  "okPages": 10,
+  "nextPage": 21,
+  "errors": []
+ },
+ "coinlore": {
+  "rows": 11999
+ },
+ "klines": {
+  "wanted": 1769,
+  "got": 1769,
+  "failed": {}
+ },
+ "coins": {
+  "rows": 10244,
+  "k": 1601,
+  "s": 1064,
+  "fresh": 1956,
+  "otherCoin": 571,
+  "lookedUp": 99,
+  "unnamed": 170
+ },
+ "signals": {
+  "active": 10,
+  "logged": 1000,
+  "stats": {
+   "cex": {
+    "n": 730,
+    "up": 291,
+    "med": -0.67,
+    "beat": 259,
+    "miss": 1
+   },
+   "dex": {
+    "n": 167,
+    "up": 60,
+    "med": -1.58,
+    "beat": 63,
+    "miss": 0
+   }
+  }
+ },
+ "finished": "2027-01-02T11:51:58.098Z",
+ "seconds": 668
+}
